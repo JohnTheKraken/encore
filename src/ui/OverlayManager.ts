@@ -1,0 +1,510 @@
+import { TRACK_PRESET_LIST, TRACK_PRESETS } from '../audio/harmony';
+import { computeGrooveMultiplier } from '../audio/rhythmClock';
+import { AMPS, INSTRUMENTS, STARTER_INSTRUMENTS } from '../data/instruments';
+import type { GameEngine } from '../game/GameEngine';
+import { loadBestRun } from '../game/settingsStore';
+import type { AmpId, InstrumentId, TrackPresetId } from '../game/types';
+
+export class OverlayManager {
+  private lastOverlaySignature = '';
+
+  constructor(
+    private hudRoot: HTMLElement,
+    private overlayRoot: HTMLElement,
+    private engine: GameEngine,
+  ) {}
+
+  public renderOverlay(force = false): void {
+    const sig = this.computeOverlaySignature();
+    if (!force && sig === this.lastOverlaySignature) return;
+    this.lastOverlaySignature = sig;
+
+    if (this.engine.screen === 'playing') {
+      this.overlayRoot.innerHTML = '';
+      return;
+    }
+
+    if (this.engine.screen === 'title') {
+      this.renderTitleScreen();
+    } else if (this.engine.screen === 'draft') {
+      this.renderDraftScreen();
+    } else if (this.engine.screen === 'paused') {
+      this.renderPauseScreen();
+    } else {
+      this.renderSummaryScreen(this.engine.screen === 'victory');
+    }
+  }
+
+  public renderHud(): void {
+    if (this.engine.screen !== 'playing' && this.engine.screen !== 'draft' && this.engine.screen !== 'paused') {
+      this.hudRoot.innerHTML = '';
+      return;
+    }
+
+    const p = this.engine.player;
+    const stats = this.engine.stats;
+    const preset = TRACK_PRESETS[this.engine.presetId];
+    const snap = this.engine.music.getRhythmSnapshot();
+    const chord = preset.chords[snap.barIndex % preset.chords.length];
+    const groove = computeGrooveMultiplier(stats.combo, p.feverTimer > 0);
+    const xpPct = Math.min(100, (p.xp / Math.max(1, p.xpToNext)) * 100);
+    const hpPct = Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100);
+    const encoreReady = p.encoreMeter >= 100;
+
+    const stemsHtml = this.engine
+      .getOwnedInstrumentList()
+      .map((inst) => {
+        const def = INSTRUMENTS[inst.id];
+        const eq = inst.muted ? 0.08 : Math.max(0.14, inst.eqLevel);
+        const h1 = Math.round(3 + eq * 13);
+        const h2 = Math.round(3 + Math.min(1, eq * 1.15) * 13);
+        const h3 = Math.round(3 + eq * 10);
+        const lvlLabel = inst.level >= 5 ? '★MAX' : `Lv.${inst.level}`;
+        return `
+          <div class="stem-strip" style="--stem-color: ${def.color}; opacity: ${inst.muted ? 0.45 : 1}">
+            <span>${def.icon}</span>
+            <span class="stem-name">${def.name}</span>
+            <div class="stem-eq">
+              <div class="stem-eq-bar" style="height:${h1}px"></div>
+              <div class="stem-eq-bar" style="height:${h2}px"></div>
+              <div class="stem-eq-bar" style="height:${h3}px"></div>
+            </div>
+            <span class="stem-lvl">${lvlLabel}</span>
+          </div>
+        `;
+      })
+      .join('');
+
+    const boss = this.engine.activeBoss;
+    const bossHtml = boss
+      ? `
+        <div class="boss-bar">
+          <div class="boss-bar-title">
+            <span>👑 ${boss.name ?? 'HEADLINER'}</span>
+            <span>${Math.max(0, Math.ceil(boss.hp))} / ${boss.maxHp}</span>
+          </div>
+          <div class="boss-bar-track">
+            <div class="boss-bar-fill" style="width:${Math.max(0, (boss.hp / boss.maxHp) * 100)}%"></div>
+          </div>
+        </div>
+      `
+      : '';
+
+    this.hudRoot.innerHTML = `
+      <div class="xp-bar-top"><div class="xp-bar-fill" style="width:${xpPct.toFixed(1)}%"></div></div>
+      <div class="hud-top">
+        <div class="hud-card hud-vitals">
+          <div class="hp-row">
+            <span>HP ${Math.ceil(p.hp)} / ${p.maxHp}</span>
+            <span style="color:var(--gold)">LVL ${p.level}</span>
+          </div>
+          <div class="hp-track"><div class="hp-fill" style="width:${hpPct.toFixed(1)}%"></div></div>
+          <div class="hud-subrow">
+            <span>KILLS <strong>${stats.kills}</strong></span>
+            <span>SCORE <strong>${stats.score.toLocaleString()}</strong></span>
+            <span>BEAT <strong>${this.engine.getAccuracyPercent()}%</strong></span>
+          </div>
+        </div>
+
+        <div class="hud-card hud-center">
+          <div class="hud-clock">${formatClock(stats.elapsedSec)}</div>
+          <div class="hud-chord-row">
+            <span>${preset.bpm} BPM</span>
+            <span class="chord-pill">${chord.name}</span>
+            <span>${this.engine.instruments.size}/6 STEMS</span>
+          </div>
+        </div>
+
+        <div class="hud-card hud-groove">
+          <div class="combo-num">${stats.combo}x</div>
+          <div class="groove-tier">${groove.label} · ${groove.multiplier.toFixed(2)}× DMG</div>
+          <div class="encore-wrap">
+            <div class="encore-label ${encoreReady ? 'ready' : ''}">
+              <span>${p.feverTimer > 0 ? `FEVER ${p.feverTimer.toFixed(1)}s` : encoreReady ? 'PRESS [E] — ENCORE DROP!' : 'ENCORE DROP'}</span>
+              <span>${p.feverTimer > 0 ? 'MAX' : `${Math.floor(p.encoreMeter)}%`}</span>
+            </div>
+            <div class="encore-track">
+              <div class="encore-fill" style="width:${p.feverTimer > 0 ? (p.feverTimer / 9) * 100 : p.encoreMeter}%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${bossHtml}
+
+      <div class="stem-hud">
+        <div class="stem-hud-title">LIVE TRACK STEMS</div>
+        ${stemsHtml}
+      </div>
+
+      <div class="hud-hints">
+        <div class="hud-hint-pill"><kbd>LMB / J</kbd> Beat Strike · <kbd>SPACE</kbd> Groove Dash</div>
+        <div class="hud-hint-pill"><kbd>E / RMB</kbd> Encore Drop · <kbd>ESC</kbd> Stem Mixer</div>
+      </div>
+    `;
+  }
+
+  private renderTitleScreen(): void {
+    const best = loadBestRun();
+    const presetsHtml = TRACK_PRESET_LIST.map((p) => {
+      const selected = p.id === this.engine.presetId ? 'selected' : '';
+      return `
+        <button class="choice-btn ${selected}" data-preset="${p.id}">
+          <div class="choice-title">
+            <span style="color:${p.accentColor}">●</span>
+            <span>${p.name}</span>
+            <span style="margin-left:auto;color:var(--gold);font-size:12px">${p.bpm} BPM</span>
+          </div>
+          <div class="choice-meta">${p.subtitle}</div>
+        </button>
+      `;
+    }).join('');
+
+    const startersHtml = STARTER_INSTRUMENTS.map((inst) => {
+      const selected = inst.id === this.engine.starterInstrument ? 'selected' : '';
+      return `
+        <button class="choice-btn ${selected}" data-starter="${inst.id}">
+          <div class="choice-title">
+            <span>${inst.icon}</span>
+            <span>${inst.name}</span>
+          </div>
+          <div class="choice-meta">${inst.weaponSummary}</div>
+        </button>
+      `;
+    }).join('');
+
+    const bestLine = best.highScore > 0
+      ? `<div style="margin-top:12px;font-size:12px;color:var(--muted)">
+          BEST SCORE <strong style="color:var(--gold)">${best.highScore.toLocaleString()}</strong> ·
+          MAX COMBO <strong style="color:var(--cyan)">${best.maxCombo}x</strong> ·
+          VICTORIES <strong style="color:var(--green)">${best.victories}</strong>
+          ${best.lastTrackTitle ? ` · LAST TRACK: <em>"${best.lastTrackTitle}"</em>` : ''}
+        </div>`
+      : '';
+
+    this.overlayRoot.innerHTML = `
+      <div class="overlay-backdrop">
+        <div class="modal-panel">
+          <div class="studio-badge">✦ KRAKEN GAMES STUDIO // PROCEDURAL RHYTHM ROGUELITE</div>
+          <h1 class="title-logo">ENCORE</h1>
+          <p class="title-subtitle">
+            Survive waves of rhythm-synced enemies as <strong>Vesper</strong>, the Disco-Synth Bard.
+            Every instrument you draft layers live into a multi-track soundtrack — making every run a unique song.
+            Time your <strong>Beat Strikes</strong> &amp; <strong>Groove Dashes</strong> on the beat to fuel <strong>FEVER OVERDRIVE</strong>.
+          </p>
+
+          <div class="section-heading">1. Choose Stage Track &amp; Tempo</div>
+          <div class="choice-grid">${presetsHtml}</div>
+
+          <div class="section-heading">2. Choose Opening Instrument Stem</div>
+          <div class="choice-grid">${startersHtml}</div>
+
+          <button class="primary-cta" id="btn-start-run">▶ DROP THE BEAT &amp; PLAY</button>
+
+          <div class="controls-strip">
+            <div class="control-chip"><strong>WASD / Arrows</strong>Move</div>
+            <div class="control-chip"><strong>LMB / J</strong>Beat Accent Strike</div>
+            <div class="control-chip"><strong>Space / Shift</strong>Groove Dash (i-frames)</div>
+            <div class="control-chip"><strong>E / RMB</strong>Encore Drop (Ultimate)</div>
+            <div class="control-chip"><strong>ESC</strong>Pause &amp; Live Stem Mixer</div>
+          </div>
+          ${bestLine}
+        </div>
+      </div>
+    `;
+
+    this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+      btn.onclick = () => {
+        this.engine.presetId = btn.dataset.preset as TrackPresetId;
+        this.renderOverlay(true);
+      };
+    });
+    this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-starter]').forEach((btn) => {
+      btn.onclick = () => {
+        this.engine.starterInstrument = btn.dataset.starter as InstrumentId;
+        this.renderOverlay(true);
+      };
+    });
+    const startBtn = this.overlayRoot.querySelector<HTMLButtonElement>('#btn-start-run');
+    if (startBtn) {
+      startBtn.onclick = () => this.engine.startNewRun();
+    }
+  }
+
+  private renderDraftScreen(): void {
+    const cardsHtml = this.engine.draftOptions
+      .map((opt, idx) => {
+        if (opt.kind === 'instrument') {
+          const def = INSTRUMENTS[opt.id as InstrumentId];
+          const badgeClass = opt.isMasterwork ? 'masterwork' : opt.isNew ? 'new' : '';
+          const badgeText = opt.isMasterwork
+            ? '★ LV.5 MASTERWORK'
+            : opt.isNew
+              ? `+ NEW ${def.role} STEM`
+              : `LV.${opt.nextLevel - 1} → LV.${opt.nextLevel}`;
+          return `
+            <button class="draft-card" data-draft="${idx}" style="--card-color:${def.color}">
+              <div class="draft-card-top">
+                <span class="draft-key">KEY ${idx + 1}</span>
+                <span class="draft-badge ${badgeClass}">${badgeText}</span>
+              </div>
+              <div class="draft-icon">${def.icon}</div>
+              <h3 class="draft-name">${def.name}</h3>
+              <div class="draft-sub">${def.subtitle}</div>
+              <div class="draft-music-box">
+                <span>♫ SONG LAYER UNLOCKED</span>
+                ${def.musicLayers[opt.nextLevel - 1]}
+              </div>
+              <div class="draft-combat">${def.levelDescriptions[opt.nextLevel - 1]}</div>
+            </button>
+          `;
+        }
+
+        const amp = AMPS[opt.id as AmpId];
+        return `
+          <button class="draft-card" data-draft="${idx}" style="--card-color:${amp.color}">
+            <div class="draft-card-top">
+              <span class="draft-key">KEY ${idx + 1}</span>
+              <span class="draft-badge">${opt.isNew ? '+ STAGE AMP' : `LV.${opt.nextLevel - 1} → LV.${opt.nextLevel}`}</span>
+            </div>
+            <div class="draft-icon">${amp.icon}</div>
+            <h3 class="draft-name">${amp.name}</h3>
+            <div class="draft-sub">Passive Rig Upgrade</div>
+            <div class="draft-music-box">
+              <span>⚡ RIG BONUS</span>
+              ${amp.perLevelLabel}
+            </div>
+            <div class="draft-combat">${amp.summary}</div>
+          </button>
+        `;
+      })
+      .join('');
+
+    this.overlayRoot.innerHTML = `
+      <div class="overlay-backdrop">
+        <div class="modal-panel">
+          <div class="studio-badge">♫ LEVEL ${this.engine.player.level} // MIX TAPE DRAFT</div>
+          <h2 style="margin:0;font-size:28px;font-weight:900">LAYER YOUR NEXT TRACK STEM</h2>
+          <p style="margin:6px 0 0;color:var(--muted);font-size:14px">
+            Pick an instrument to expand your live song, or upgrade your stage rig. Press <strong>1 / 2 / 3</strong> or click a card.
+          </p>
+          <div class="draft-grid">${cardsHtml}</div>
+        </div>
+      </div>
+    `;
+
+    this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-draft]').forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.draft);
+        this.engine.selectDraftOption(idx);
+      };
+    });
+  }
+
+  private renderPauseScreen(): void {
+    const s = this.engine.settings;
+    const mixerHtml = this.engine
+      .getOwnedInstrumentList()
+      .map((inst) => {
+        const def = INSTRUMENTS[inst.id];
+        return `
+          <div class="mixer-row" style="--stem-color:${def.color}">
+            <div>
+              <strong>${def.icon} ${def.name}</strong>
+              <span style="color:var(--gold);font-size:11px;margin-left:6px">Lv.${inst.level}</span>
+            </div>
+            <div style="display:flex;gap:6px">
+              <button class="mixer-btn ${inst.muted ? 'active-mute' : ''}" data-mute="${inst.id}">M</button>
+              <button class="mixer-btn ${inst.solo ? 'active-solo' : ''}" data-solo="${inst.id}">S</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    this.overlayRoot.innerHTML = `
+      <div class="overlay-backdrop">
+        <div class="modal-panel">
+          <div class="studio-badge">⏸ PAUSED // DJ BOOTH &amp; SETTINGS</div>
+          <h2 style="margin:0;font-size:28px;font-weight:900">LIVE STEM MIXER &amp; CALIBRATION</h2>
+
+          <div class="two-col">
+            <div>
+              <div class="section-heading">Active Track Stems (Mute / Solo)</div>
+              ${mixerHtml || '<div style="color:var(--muted);font-size:13px">No stems active.</div>'}
+            </div>
+
+            <div>
+              <div class="section-heading">Audio &amp; Rhythm Settings</div>
+              <div class="setting-row">
+                <span>Master Volume (${Math.round(s.masterVolume * 100)}%)</span>
+                <input type="range" id="set-master" min="0" max="100" value="${Math.round(s.masterVolume * 100)}" />
+              </div>
+              <div class="setting-row">
+                <span>SFX Volume (${Math.round(s.sfxVolume * 100)}%)</span>
+                <input type="range" id="set-sfx" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}" />
+              </div>
+              <div class="setting-row">
+                <span>Beat Audio Offset (${s.audioOffsetMs >= 0 ? '+' : ''}${s.audioOffsetMs}ms)</span>
+                <input type="range" id="set-offset" min="-150" max="150" step="5" value="${s.audioOffsetMs}" />
+              </div>
+              <div class="setting-row">
+                <span>Lenient Beat Window (Accessibility)</span>
+                <input type="checkbox" id="set-lenient" ${s.lenientTiming ? 'checked' : ''} />
+              </div>
+              <div class="setting-row">
+                <span>Diegetic Beat Ring Around Bard</span>
+                <input type="checkbox" id="set-ring" ${s.showBeatRing ? 'checked' : ''} />
+              </div>
+              <div class="setting-row">
+                <span>Screen Shake</span>
+                <input type="checkbox" id="set-shake" ${s.screenShake ? 'checked' : ''} />
+              </div>
+              <div class="setting-row">
+                <span>Reduced Floor Flashing</span>
+                <input type="checkbox" id="set-flash" ${s.reducedFlash ? 'checked' : ''} />
+              </div>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="primary-cta" style="margin-top:0;flex:1" id="btn-resume">▶ RESUME SET (ESC)</button>
+            <button class="secondary-btn" id="btn-restart">↻ Restart Run</button>
+            <button class="secondary-btn" id="btn-quit">⌂ Title Screen</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.bindMixerButtons();
+    this.overlayRoot.querySelector<HTMLInputElement>('#set-master')?.addEventListener('input', (e) => {
+      this.engine.updateSettings({ masterVolume: Number((e.target as HTMLInputElement).value) / 100 });
+    });
+    this.overlayRoot.querySelector<HTMLInputElement>('#set-sfx')?.addEventListener('input', (e) => {
+      this.engine.updateSettings({ sfxVolume: Number((e.target as HTMLInputElement).value) / 100 });
+    });
+    this.overlayRoot.querySelector<HTMLInputElement>('#set-offset')?.addEventListener('input', (e) => {
+      this.engine.updateSettings({ audioOffsetMs: Number((e.target as HTMLInputElement).value) });
+    });
+    this.overlayRoot.querySelector<HTMLInputElement>('#set-lenient')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ lenientTiming: (e.target as HTMLInputElement).checked });
+    });
+    this.overlayRoot.querySelector<HTMLInputElement>('#set-ring')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ showBeatRing: (e.target as HTMLInputElement).checked });
+    });
+    this.overlayRoot.querySelector<HTMLInputElement>('#set-shake')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ screenShake: (e.target as HTMLInputElement).checked });
+    });
+    this.overlayRoot.querySelector<HTMLInputElement>('#set-flash')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ reducedFlash: (e.target as HTMLInputElement).checked });
+    });
+
+    this.overlayRoot.querySelector('#btn-resume')?.addEventListener('click', () => this.engine.togglePause());
+    this.overlayRoot.querySelector('#btn-restart')?.addEventListener('click', () => this.engine.startNewRun());
+    this.overlayRoot.querySelector('#btn-quit')?.addEventListener('click', () => this.engine.returnToTitle());
+  }
+
+  private renderSummaryScreen(victory: boolean): void {
+    const st = this.engine.stats;
+    const preset = TRACK_PRESETS[this.engine.presetId];
+    const stemsHtml = this.engine
+      .getOwnedInstrumentList()
+      .map((inst) => {
+        const def = INSTRUMENTS[inst.id];
+        const dmg = st.damageByInstrument[inst.id] ?? 0;
+        return `
+          <div class="mixer-row" style="--stem-color:${def.color}">
+            <div>
+              <strong>${def.icon} ${def.name}</strong>
+              <span style="color:var(--gold);font-size:11px;margin-left:6px">Lv.${inst.level}</span>
+              <span style="color:var(--muted);font-size:11px;margin-left:8px">${dmg.toLocaleString()} dmg</span>
+            </div>
+            <div style="display:flex;gap:6px">
+              <button class="mixer-btn ${inst.muted ? 'active-mute' : ''}" data-mute="${inst.id}">M</button>
+              <button class="mixer-btn ${inst.solo ? 'active-solo' : ''}" data-solo="${inst.id}">S</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    this.overlayRoot.innerHTML = `
+      <div class="overlay-backdrop">
+        <div class="modal-panel">
+          <div class="studio-badge">${victory ? '★ HEADLINER DEFEATED // ENCORE COMPLETE' : '✦ SET ENDED // TRACK RECORDED'}</div>
+          <h2 style="margin:0;font-size:34px;font-weight:950;color:${victory ? 'var(--gold)' : 'var(--accent)'}">
+            ${victory ? 'STANDING OVATION!' : 'THE BEAT FADES OUT'}
+          </h2>
+
+          <div class="track-banner">
+            <div style="font-size:11px;font-weight:800;letter-spacing:0.14em;color:var(--gold)">
+              ♫ NOW PLAYING YOUR RUN'S CUSTOM TRACK (${preset.bpm} BPM · ${preset.keyLabel})
+            </div>
+            <div style="font-size:20px;font-weight:900;margin-top:4px">"${this.engine.finalTrackTitle}"</div>
+            <div style="font-size:12px;color:#cbd5e1;margin-top:3px">
+              Use the <strong>M</strong> / <strong>S</strong> buttons below to solo or remix the instruments you built this run!
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-box"><div class="stat-box-label">Score</div><div class="stat-box-val" style="color:var(--gold)">${st.score.toLocaleString()}</div></div>
+            <div class="stat-box"><div class="stat-box-label">Time</div><div class="stat-box-val">${formatClock(st.elapsedSec)}</div></div>
+            <div class="stat-box"><div class="stat-box-label">Kills</div><div class="stat-box-val">${st.kills}</div></div>
+            <div class="stat-box"><div class="stat-box-label">Max Combo</div><div class="stat-box-val" style="color:var(--cyan)">${st.maxCombo}x</div></div>
+            <div class="stat-box"><div class="stat-box-label">On-Beat Acc</div><div class="stat-box-val" style="color:var(--green)">${this.engine.getAccuracyPercent()}%</div></div>
+            <div class="stat-box"><div class="stat-box-label">Encore Drops</div><div class="stat-box-val">${st.encoreDropsUsed}</div></div>
+          </div>
+
+          <div class="section-heading">Your Track's Instrument Stems</div>
+          ${stemsHtml}
+
+          <div class="btn-row">
+            <button class="primary-cta" style="margin-top:0;flex:1" id="btn-play-again">▶ SPIN ANOTHER RUN</button>
+            <button class="secondary-btn" id="btn-toggle-jam">${this.engine.music.isMuted() ? '🔊 Unmute Track' : '🔇 Mute Track'}</button>
+            <button class="secondary-btn" id="btn-back-title">⌂ Stage Select</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.bindMixerButtons();
+    this.overlayRoot.querySelector('#btn-play-again')?.addEventListener('click', () => this.engine.startNewRun());
+    this.overlayRoot.querySelector('#btn-back-title')?.addEventListener('click', () => this.engine.returnToTitle());
+    this.overlayRoot.querySelector('#btn-toggle-jam')?.addEventListener('click', () => {
+      this.engine.music.setMuted(!this.engine.music.isMuted());
+      this.renderOverlay(true);
+    });
+  }
+
+  private bindMixerButtons(): void {
+    this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-mute]').forEach((btn) => {
+      btn.onclick = () => this.engine.toggleStemMute(btn.dataset.mute as InstrumentId);
+    });
+    this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-solo]').forEach((btn) => {
+      btn.onclick = () => this.engine.toggleStemSolo(btn.dataset.solo as InstrumentId);
+    });
+  }
+
+  private computeOverlaySignature(): string {
+    const instSig = this.engine
+      .getOwnedInstrumentList()
+      .map((i) => `${i.id}:${i.level}:${i.muted ? 1 : 0}:${i.solo ? 1 : 0}`)
+      .join(',');
+    return [
+      this.engine.screen,
+      this.engine.presetId,
+      this.engine.starterInstrument,
+      this.engine.player.level,
+      instSig,
+      JSON.stringify(this.engine.settings),
+      this.engine.music.isMuted() ? 'm' : 'u',
+    ].join('|');
+  }
+}
+
+export function formatClock(sec: number): string {
+  const whole = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(whole / 60);
+  const rem = whole % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
