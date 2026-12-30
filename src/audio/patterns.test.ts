@@ -39,4 +39,19 @@ describe('character musical patterns', () => {
       expect(feverEvents).toBeGreaterThan(normalEvents);
     }
   });
+
+  it('keeps Scottish Bard and Classical Maestro strictly free of EDM hi-hats, 808 drops, and DJ sweeps', () => {
+    const edmOnlyArticulations = new Set(['drum_hat', 'drum_hat_open', 'sub_drop', 'fx_sweep']);
+    for (const char of CHARACTER_LIST.filter((c) => c.id !== 'edm_club')) {
+      for (const def of INSTRUMENT_LIST) {
+        for (let step = 0; step < 64; step += 1) {
+          const chord = char.chords[Math.floor(step / 16)];
+          const evs = evaluateInstrumentStep(char.id, def.id, 5, step, chord, true);
+          for (const ev of evs) {
+            expect(edmOnlyArticulations.has(ev.articulation)).toBe(false);
+          }
+        }
+      }
+    }
+  });
 });

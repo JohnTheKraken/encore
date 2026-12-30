@@ -154,6 +154,7 @@ export interface RunStats {
 export interface InstrumentRuntimeState {
   id: InstrumentId;
   level: number; // 1..5
+  volume: number; // 0..1 user mix slider
   muted: boolean;
   solo: boolean;
   eqLevel: number; // 0..1 visual meter

@@ -103,11 +103,11 @@ export class GameEngine {
     this.notifyUI();
   }
 
-  public updateSettings(patch: Partial<GameSettings>): void {
+  public updateSettings(patch: Partial<GameSettings>, notify = true): void {
     this.settings = { ...this.settings, ...patch };
     saveSettings(this.settings);
     this.music.setVolumes(this.settings.masterVolume, this.settings.sfxVolume);
-    this.notifyUI();
+    if (notify) this.notifyUI();
   }
 
   public startNewRun(characterId = this.characterId, starter = this.starterInstrument): void {
@@ -193,6 +193,17 @@ export class GameEngine {
     this.notifyUI();
   }
 
+  public setStemVolume(id: InstrumentId, volume: number, notify = false): void {
+    const inst = this.instruments.get(id);
+    if (!inst) return;
+    inst.volume = Math.max(0, Math.min(1, volume));
+    if (inst.volume > 0 && inst.muted) {
+      inst.muted = false;
+    }
+    this.syncMusicBuild();
+    if (notify) this.notifyUI();
+  }
+
   public selectDraftOption(index: number): void {
     if (this.screen !== 'draft') return;
     const option = this.draftOptions[index];
@@ -226,6 +237,7 @@ export class GameEngine {
       this.instruments.set(id, {
         id,
         level: 1,
+        volume: 1,
         muted: false,
         solo: false,
         eqLevel: 0.9,

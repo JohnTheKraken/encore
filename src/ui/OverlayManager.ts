@@ -333,25 +333,44 @@ export class OverlayManager {
     });
   }
 
+  private renderStemMixerRow(inst: { id: InstrumentId; level: number; volume: number; muted: boolean; solo: boolean }, extraMeta = ''): string {
+    const def = getThemedInstrument(this.engine.characterId, inst.id);
+    const volPct = Math.round((inst.volume ?? 1) * 100);
+    return `
+      <div class="mixer-row" style="--stem-color:${def.color}">
+        <div class="mixer-row-top">
+          <div>
+            <strong>${def.icon} ${def.name}</strong>
+            <span style="color:var(--gold);font-size:11px;margin-left:6px">Lv.${inst.level}</span>
+            ${extraMeta}
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="mixer-btn ${inst.muted ? 'active-mute' : ''}" data-mute="${inst.id}" title="Mute stem">M</button>
+            <button class="mixer-btn ${inst.solo ? 'active-solo' : ''}" data-solo="${inst.id}" title="Solo stem">S</button>
+          </div>
+        </div>
+        <div class="mixer-vol-row">
+          <span class="mixer-vol-icon" aria-hidden="true">🔊</span>
+          <input
+            type="range"
+            class="stem-vol-slider"
+            data-stem-vol="${inst.id}"
+            min="0"
+            max="100"
+            value="${volPct}"
+            aria-label="${def.name} volume"
+          />
+          <span class="mixer-vol-val" data-stem-vol-label="${inst.id}">${volPct}%</span>
+        </div>
+      </div>
+    `;
+  }
+
   private renderPauseScreen(): void {
     const s = this.engine.settings;
     const mixerHtml = this.engine
       .getOwnedInstrumentList()
-      .map((inst) => {
-        const def = getThemedInstrument(this.engine.characterId, inst.id);
-        return `
-          <div class="mixer-row" style="--stem-color:${def.color}">
-            <div>
-              <strong>${def.icon} ${def.name}</strong>
-              <span style="color:var(--gold);font-size:11px;margin-left:6px">Lv.${inst.level}</span>
-            </div>
-            <div style="display:flex;gap:6px">
-              <button class="mixer-btn ${inst.muted ? 'active-mute' : ''}" data-mute="${inst.id}">M</button>
-              <button class="mixer-btn ${inst.solo ? 'active-solo' : ''}" data-solo="${inst.id}">S</button>
-            </div>
-          </div>
-        `;
-      })
+      .map((inst) => this.renderStemMixerRow(inst))
       .join('');
 
     this.overlayRoot.innerHTML = `
@@ -362,22 +381,22 @@ export class OverlayManager {
 
           <div class="two-col">
             <div>
-              <div class="section-heading">Active Track Stems (Mute / Solo)</div>
+              <div class="section-heading">Active Track Stems (Volume · Mute · Solo)</div>
               ${mixerHtml || '<div style="color:var(--muted);font-size:13px">No stems active.</div>'}
             </div>
 
             <div>
-              <div class="section-heading">Audio &amp; Rhythm Settings</div>
+              <div class="section-heading">Audio, Rhythm &amp; Graphics Settings</div>
               <div class="setting-row">
-                <span>Master Volume (${Math.round(s.masterVolume * 100)}%)</span>
+                <span id="lbl-master">Master Volume (${Math.round(s.masterVolume * 100)}%)</span>
                 <input type="range" id="set-master" min="0" max="100" value="${Math.round(s.masterVolume * 100)}" />
               </div>
               <div class="setting-row">
-                <span>SFX Volume (${Math.round(s.sfxVolume * 100)}%)</span>
+                <span id="lbl-sfx">SFX Volume (${Math.round(s.sfxVolume * 100)}%)</span>
                 <input type="range" id="set-sfx" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}" />
               </div>
               <div class="setting-row">
-                <span>Beat Audio Offset (${s.audioOffsetMs >= 0 ? '+' : ''}${s.audioOffsetMs}ms)</span>
+                <span id="lbl-offset">Beat Audio Offset (${s.audioOffsetMs >= 0 ? '+' : ''}${s.audioOffsetMs}ms)</span>
                 <input type="range" id="set-offset" min="-150" max="150" step="5" value="${s.audioOffsetMs}" />
               </div>
               <div class="setting-row">
@@ -422,13 +441,22 @@ export class OverlayManager {
 
     this.bindMixerButtons();
     this.overlayRoot.querySelector<HTMLInputElement>('#set-master')?.addEventListener('input', (e) => {
-      this.engine.updateSettings({ masterVolume: Number((e.target as HTMLInputElement).value) / 100 });
+      const pct = Number((e.target as HTMLInputElement).value);
+      const lbl = this.overlayRoot.querySelector('#lbl-master');
+      if (lbl) lbl.textContent = `Master Volume (${pct}%)`;
+      this.engine.updateSettings({ masterVolume: pct / 100 }, false);
     });
     this.overlayRoot.querySelector<HTMLInputElement>('#set-sfx')?.addEventListener('input', (e) => {
-      this.engine.updateSettings({ sfxVolume: Number((e.target as HTMLInputElement).value) / 100 });
+      const pct = Number((e.target as HTMLInputElement).value);
+      const lbl = this.overlayRoot.querySelector('#lbl-sfx');
+      if (lbl) lbl.textContent = `SFX Volume (${pct}%)`;
+      this.engine.updateSettings({ sfxVolume: pct / 100 }, false);
     });
     this.overlayRoot.querySelector<HTMLInputElement>('#set-offset')?.addEventListener('input', (e) => {
-      this.engine.updateSettings({ audioOffsetMs: Number((e.target as HTMLInputElement).value) });
+      const ms = Number((e.target as HTMLInputElement).value);
+      const lbl = this.overlayRoot.querySelector('#lbl-offset');
+      if (lbl) lbl.textContent = `Beat Audio Offset (${ms >= 0 ? '+' : ''}${ms}ms)`;
+      this.engine.updateSettings({ audioOffsetMs: ms }, false);
     });
     this.overlayRoot.querySelector<HTMLInputElement>('#set-lenient')?.addEventListener('change', (e) => {
       this.engine.updateSettings({ lenientTiming: (e.target as HTMLInputElement).checked });
@@ -461,21 +489,11 @@ export class OverlayManager {
     const stemsHtml = this.engine
       .getOwnedInstrumentList()
       .map((inst) => {
-        const def = getThemedInstrument(this.engine.characterId, inst.id);
         const dmg = st.damageByInstrument[inst.id] ?? 0;
-        return `
-          <div class="mixer-row" style="--stem-color:${def.color}">
-            <div>
-              <strong>${def.icon} ${def.name}</strong>
-              <span style="color:var(--gold);font-size:11px;margin-left:6px">Lv.${inst.level}</span>
-              <span style="color:var(--muted);font-size:11px;margin-left:8px">${dmg.toLocaleString()} dmg</span>
-            </div>
-            <div style="display:flex;gap:6px">
-              <button class="mixer-btn ${inst.muted ? 'active-mute' : ''}" data-mute="${inst.id}">M</button>
-              <button class="mixer-btn ${inst.solo ? 'active-solo' : ''}" data-solo="${inst.id}">S</button>
-            </div>
-          </div>
-        `;
+        return this.renderStemMixerRow(
+          inst,
+          `<span style="color:var(--muted);font-size:11px;margin-left:8px">${dmg.toLocaleString()} dmg</span>`,
+        );
       })
       .join('');
 
@@ -493,7 +511,7 @@ export class OverlayManager {
             </div>
             <div style="font-family:var(--font-display);font-size:20px;font-weight:900;margin-top:4px">"${this.engine.finalTrackTitle}"</div>
             <div style="font-size:12px;color:var(--muted);margin-top:3px">
-              Use the <strong>M</strong> / <strong>S</strong> buttons below to solo or remix the instruments you built this run!
+              Adjust each instrument's <strong>volume slider</strong> or use <strong>M</strong> / <strong>S</strong> below to remix the song you built this run!
             </div>
           </div>
 
@@ -533,6 +551,18 @@ export class OverlayManager {
     });
     this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-solo]').forEach((btn) => {
       btn.onclick = () => this.engine.toggleStemSolo(btn.dataset.solo as InstrumentId);
+    });
+    this.overlayRoot.querySelectorAll<HTMLInputElement>('[data-stem-vol]').forEach((slider) => {
+      slider.addEventListener('input', () => {
+        const id = slider.dataset.stemVol as InstrumentId;
+        const pct = Number(slider.value);
+        this.engine.setStemVolume(id, pct / 100, false);
+        const lbl = this.overlayRoot.querySelector(`[data-stem-vol-label="${id}"]`);
+        if (lbl) lbl.textContent = `${pct}%`;
+        if (pct > 0) {
+          this.overlayRoot.querySelector(`[data-mute="${id}"]`)?.classList.remove('active-mute');
+        }
+      });
     });
   }
 

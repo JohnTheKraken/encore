@@ -36,6 +36,13 @@ describe('GameEngine rhythm-survivors simulation', () => {
     engine.toggleStemMute('bass');
     expect(engine.instruments.get('bass')?.muted).toBe(true);
 
+    engine.setStemVolume('bass', 0.45);
+    expect(engine.instruments.get('bass')?.volume).toBeCloseTo(0.45);
+    expect(engine.instruments.get('bass')?.muted).toBe(false);
+
+    engine.setStemVolume('bass', 2.5);
+    expect(engine.instruments.get('bass')?.volume).toBe(1);
+
     engine.toggleStemSolo('keytar');
     expect(engine.instruments.get('keytar')?.solo).toBe(true);
 
