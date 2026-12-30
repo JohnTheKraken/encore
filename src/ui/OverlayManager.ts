@@ -393,6 +393,18 @@ export class OverlayManager {
                 <input type="checkbox" id="set-shake" ${s.screenShake ? 'checked' : ''} />
               </div>
               <div class="setting-row">
+                <span>PS1 Graphics Mode</span>
+                <select id="set-psx-mode" class="setting-select">
+                  <option value="crisp" ${s.psxMode === 'crisp' ? 'selected' : ''}>PS1 Crisp (288p + Dither)</option>
+                  <option value="classic" ${s.psxMode === 'classic' ? 'selected' : ''}>PS1 Classic (192p Chunky)</option>
+                  <option value="hd" ${s.psxMode === 'hd' ? 'selected' : ''}>High-Res 3D</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span>CRT Scanlines</span>
+                <input type="checkbox" id="set-scanlines" ${s.crtScanlines ? 'checked' : ''} />
+              </div>
+              <div class="setting-row">
                 <span>Reduced Floor Flashing</span>
                 <input type="checkbox" id="set-flash" ${s.reducedFlash ? 'checked' : ''} />
               </div>
@@ -426,6 +438,13 @@ export class OverlayManager {
     });
     this.overlayRoot.querySelector<HTMLInputElement>('#set-shake')?.addEventListener('change', (e) => {
       this.engine.updateSettings({ screenShake: (e.target as HTMLInputElement).checked });
+    });
+    this.overlayRoot.querySelector<HTMLSelectElement>('#set-psx-mode')?.addEventListener('change', (e) => {
+      const mode = (e.target as HTMLSelectElement).value as 'classic' | 'crisp' | 'hd';
+      this.engine.updateSettings({ psxMode: mode });
+    });
+    this.overlayRoot.querySelector<HTMLInputElement>('#set-scanlines')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ crtScanlines: (e.target as HTMLInputElement).checked });
     });
     this.overlayRoot.querySelector<HTMLInputElement>('#set-flash')?.addEventListener('change', (e) => {
       this.engine.updateSettings({ reducedFlash: (e.target as HTMLInputElement).checked });

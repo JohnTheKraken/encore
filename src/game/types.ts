@@ -121,6 +121,8 @@ export interface DraftOption {
   isMasterwork: boolean;
 }
 
+export type PsxMode = 'classic' | 'crisp' | 'hd';
+
 export interface GameSettings {
   masterVolume: number; // 0..1
   sfxVolume: number; // 0..1
@@ -129,6 +131,8 @@ export interface GameSettings {
   screenShake: boolean;
   reducedFlash: boolean;
   showBeatRing: boolean;
+  psxMode: PsxMode;
+  crtScanlines: boolean;
 }
 
 export interface RunStats {

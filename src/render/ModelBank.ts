@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { CharacterId, EnemyKind } from '../game/types';
+import { applyPsxMaterial } from './PsxShader';
 
 export interface LoadedModelEntry {
   scene: THREE.Group;
@@ -80,7 +81,7 @@ export class ModelBank {
   private loading = new Set<string>();
   private onModelReadyCallbacks = new Set<() => void>();
 
-  constructor() {
+  constructor(private snapGridUniform: { value: THREE.Vector2 }) {
     this.preloadAll();
   }
 
@@ -139,10 +140,6 @@ export class ModelBank {
     return this.cache.has(url);
   }
 
-  /**
-   * Clones a loaded GLB with independent skeleton & materials so every unit
-   * can flash on hit and animate walk/sprint cycles cleanly at 60fps.
-   */
   public instantiate(url: string, targetHeight: number, tintHex?: string): SpawnedRig | null {
     const entry = this.cache.get(url);
     if (!entry) {
@@ -154,7 +151,6 @@ export class ModelBank {
     const scale = targetHeight / entry.baseHeight;
     cloned.scale.setScalar(scale);
 
-    // Ensure feet sit cleanly on y = 0
     const box = new THREE.Box3().setFromObject(cloned);
     if (Number.isFinite(box.min.y)) {
       cloned.position.y -= box.min.y;
@@ -168,7 +164,6 @@ export class ModelBank {
         const mesh = obj as THREE.Mesh;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
-        // Clone material so hit-flash doesn't flash other enemies
         if (Array.isArray(mesh.material)) {
           mesh.material = mesh.material.map((m) => this.prepMaterial(m, tintColor));
         } else if (mesh.material) {
@@ -208,61 +203,49 @@ export class ModelBank {
   private prepMaterial(mat: THREE.Material, tint: THREE.Color | null): THREE.Material {
     const copy = mat.clone();
     if (copy instanceof THREE.MeshStandardMaterial) {
-      copy.roughness = Math.min(0.85, copy.roughness);
-      copy.metalness = Math.min(0.25, copy.metalness);
+      copy.roughness = 0.85;
+      copy.metalness = 0.08;
       if (tint) {
-        copy.color.lerp(tint, 0.22);
+        copy.color.lerp(tint, 0.24);
       }
     }
+    applyPsxMaterial(copy, this.snapGridUniform, { flatShading: true });
     return copy;
   }
 }
 
-/**
- * Builds chunky, unmistakable Megabonk-style 3D musical instrument accessories
- * mounted directly onto each hero's 3D rig!
- */
-export function buildHeroInstrumentAccessory(characterId: CharacterId): THREE.Group {
+export function buildHeroInstrumentAccessory(
+  characterId: CharacterId,
+  snapGridUniform: { value: THREE.Vector2 },
+): THREE.Group {
   const group = new THREE.Group();
+  const makeMat = (params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.12, ...params });
+    applyPsxMaterial(m, snapGridUniform, { flatShading: true });
+    return m;
+  };
 
   if (characterId === 'edm_club') {
-    // 1. Glowing Cyan Cyber Visor
     const visor = new THREE.Mesh(
       new THREE.BoxGeometry(0.56, 0.16, 0.24),
-      new THREE.MeshStandardMaterial({
-        color: '#22d3ee',
-        emissive: '#22d3ee',
-        emissiveIntensity: 1.4,
-        roughness: 0.2,
-      }),
+      makeMat({ color: '#00f0ff', emissive: '#00f0ff', emissiveIntensity: 1.4 }),
     );
     visor.position.set(0, 1.56, 0.28);
     group.add(visor);
 
-    // 2. Electric Neon Keytar slung at hero's right side
     const keytar = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(0.22, 0.34, 1.15),
-      new THREE.MeshStandardMaterial({
-        color: '#ff3d81',
-        emissive: '#ff3d81',
-        emissiveIntensity: 0.45,
-        roughness: 0.3,
-        metalness: 0.4,
-      }),
+      makeMat({ color: '#ff2e88', emissive: '#ff2e88', emissiveIntensity: 0.5 }),
     );
     const keys = new THREE.Mesh(
       new THREE.BoxGeometry(0.24, 0.12, 0.72),
-      new THREE.MeshStandardMaterial({
-        color: '#f8fafc',
-        emissive: '#facc15',
-        emissiveIntensity: 0.5,
-      }),
+      makeMat({ color: '#fffbeb', emissive: '#ffd166', emissiveIntensity: 0.5 }),
     );
     keys.position.set(0, 0.08, 0.05);
     const neck = new THREE.Mesh(
       new THREE.BoxGeometry(0.12, 0.12, 0.65),
-      new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#facc15', emissiveIntensity: 0.7 }),
+      makeMat({ color: '#ffd166', emissive: '#ffd166', emissiveIntensity: 0.75 }),
     );
     neck.position.set(0, 0.05, 0.85);
     keytar.add(body, keys, neck);
@@ -270,30 +253,25 @@ export function buildHeroInstrumentAccessory(characterId: CharacterId): THREE.Gr
     keytar.rotation.set(-0.22, 0.12, -0.25);
     group.add(keytar);
   } else if (characterId === 'scottish_bard') {
-    // 1. Enchanted Highland Bagpipes (tartan bag + 3 glowing vertical drone pipes!)
     const pipes = new THREE.Group();
     const bag = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 10, 8),
-      new THREE.MeshStandardMaterial({ color: '#059669', roughness: 0.65 }),
+      new THREE.IcosahedronGeometry(0.32, 0), // chunky PS1 low-poly bag!
+      makeMat({ color: '#059669' }),
     );
     bag.scale.set(0.85, 0.8, 1.2);
     pipes.add(bag);
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.55 });
-    const glowCapMat = new THREE.MeshStandardMaterial({
-      color: '#fbbf24',
-      emissive: '#10b981',
-      emissiveIntensity: 1.1,
-    });
+    const woodMat = makeMat({ color: '#78350f' });
+    const glowCapMat = makeMat({ color: '#fbbf24', emissive: '#10b981', emissiveIntensity: 1.1 });
     for (const [dx, h, tilt] of [
       [-0.14, 1.15, -0.24],
       [0, 1.38, -0.06],
       [0.14, 1.08, 0.14],
     ]) {
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, h, 8), woodMat);
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, h, 5), woodMat);
       pipe.position.set(dx, h * 0.5 + 0.12, -0.15);
       pipe.rotation.z = tilt;
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, 0.14, 8), glowCapMat);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.055, 0.14, 5), glowCapMat);
       cap.position.set(dx - Math.sin(tilt) * (h * 0.52), h + 0.12, -0.15);
       cap.rotation.z = tilt;
       pipes.add(pipe, cap);
@@ -301,12 +279,8 @@ export function buildHeroInstrumentAccessory(characterId: CharacterId): THREE.Gr
     pipes.position.set(0.45, 0.95, 0.18);
     group.add(pipes);
 
-    // 2. Wooden Celtic Lute slung across Callum's back
     const lute = new THREE.Group();
-    const bowl = new THREE.Mesh(
-      new THREE.SphereGeometry(0.34, 10, 8),
-      new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.55 }),
-    );
+    const bowl = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 0), makeMat({ color: '#b45309' }));
     bowl.scale.set(0.95, 1.25, 0.48);
     const neck = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.82, 0.08), woodMat);
     neck.position.set(0, 0.65, 0);
@@ -315,26 +289,17 @@ export function buildHeroInstrumentAccessory(characterId: CharacterId): THREE.Gr
     lute.rotation.z = -0.55;
     group.add(lute);
   } else {
-    // Maestro Valerius: Glowing Golden Conductor's Baton + Floating Spectral Violin Halo
     const baton = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.025, 0.04, 1.05, 8),
-      new THREE.MeshStandardMaterial({
-        color: '#fef08a',
-        emissive: '#eab308',
-        emissiveIntensity: 1.5,
-      }),
+      new THREE.CylinderGeometry(0.025, 0.04, 1.05, 5),
+      makeMat({ color: '#fef08a', emissive: '#eab308', emissiveIntensity: 1.5 }),
     );
     baton.rotation.x = Math.PI * 0.35;
     baton.position.set(0.45, 1.15, 0.45);
     group.add(baton);
 
     const tip = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.12, 0),
-      new THREE.MeshStandardMaterial({
-        color: '#ffffff',
-        emissive: '#fef08a',
-        emissiveIntensity: 2.0,
-      }),
+      new THREE.OctahedronGeometry(0.14, 0),
+      makeMat({ color: '#ffffff', emissive: '#fef08a', emissiveIntensity: 2.0 }),
     );
     tip.position.set(0.45, 1.38, 0.92);
     group.add(tip);
@@ -343,25 +308,23 @@ export function buildHeroInstrumentAccessory(characterId: CharacterId): THREE.Gr
   return group;
 }
 
-/**
- * Builds a dramatic glowing 3D crown/halo mounted atop Headliner Bosses.
- */
-export function buildBossCrown(color: string): THREE.Group {
+export function buildBossCrown(color: string, snapGridUniform: { value: THREE.Vector2 }): THREE.Group {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({
     color,
     emissive: color,
     emissiveIntensity: 1.2,
-    roughness: 0.25,
-    metalness: 0.6,
+    roughness: 0.4,
   });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.09, 8, 24), mat);
+  applyPsxMaterial(mat, snapGridUniform, { flatShading: true });
+
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.1, 5, 12), mat);
   ring.rotation.x = Math.PI * 0.5;
   g.add(ring);
 
   for (let i = 0; i < 6; i += 1) {
     const a = (i / 6) * Math.PI * 2;
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.42, 6), mat);
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.44, 4), mat);
     spike.position.set(Math.cos(a) * 0.72, 0.22, Math.sin(a) * 0.72);
     g.add(spike);
   }

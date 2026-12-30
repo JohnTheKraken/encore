@@ -20,6 +20,8 @@ export function createDefaultSettings(): GameSettings {
     screenShake: true,
     reducedFlash: false,
     showBeatRing: true,
+    psxMode: 'crisp',
+    crtScanlines: true,
   };
 }
 
@@ -30,6 +32,10 @@ export function loadSettings(): GameSettings {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    const psxMode =
+      parsed.psxMode === 'classic' || parsed.psxMode === 'crisp' || parsed.psxMode === 'hd'
+        ? parsed.psxMode
+        : defaults.psxMode;
     return {
       masterVolume: typeof parsed.masterVolume === 'number' ? clamp(parsed.masterVolume, 0, 1) : defaults.masterVolume,
       sfxVolume: typeof parsed.sfxVolume === 'number' ? clamp(parsed.sfxVolume, 0, 1) : defaults.sfxVolume,
@@ -39,6 +45,8 @@ export function loadSettings(): GameSettings {
       screenShake: typeof parsed.screenShake === 'boolean' ? parsed.screenShake : defaults.screenShake,
       reducedFlash: typeof parsed.reducedFlash === 'boolean' ? parsed.reducedFlash : defaults.reducedFlash,
       showBeatRing: typeof parsed.showBeatRing === 'boolean' ? parsed.showBeatRing : defaults.showBeatRing,
+      psxMode,
+      crtScanlines: typeof parsed.crtScanlines === 'boolean' ? parsed.crtScanlines : defaults.crtScanlines,
     };
   } catch {
     return defaults;

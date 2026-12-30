@@ -10,8 +10,77 @@ import {
   ModelBank,
   type SpawnedRig,
 } from './ModelBank';
+import { applyPsxMaterial, PsxPostPipeline } from './PsxShader';
 
 export const WORLD_SCALE = 1 / 28; // 28 simulation px = 1 Three.js meter
+
+interface PsxWorldPalette {
+  sky: string;
+  fog: string;
+  fogNear: number;
+  fogFar: number;
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  dirColor: string;
+  dirIntensity: number;
+  accentA: string;
+  accentB: string;
+  floorEmissive: string;
+  horizonColor: string;
+}
+
+/**
+ * Curated vibrant PlayStation 1 color palettes inspired by Wipeout XL / Ridge Racer Type 4,
+ * Spyro / MediEvil, and Castlevania / Bloodborne PSX. Rich colored fog & crisp high-contrast hues!
+ */
+const PSX_PALETTES: Record<CharacterId, PsxWorldPalette> = {
+  edm_club: {
+    sky: '#160936',
+    fog: '#1b0b42',
+    fogNear: 20,
+    fogFar: 56,
+    hemiSky: '#c4b5fd',
+    hemiGround: '#2d1157',
+    hemiIntensity: 1.05,
+    dirColor: '#e0f7ff',
+    dirIntensity: 1.5,
+    accentA: '#ff2a85',
+    accentB: '#00f0ff',
+    floorEmissive: '#ff2a85',
+    horizonColor: '#2c1260',
+  },
+  scottish_bard: {
+    sky: '#0e2c26',
+    fog: '#11352d',
+    fogNear: 19,
+    fogFar: 54,
+    hemiSky: '#ffe7a8',
+    hemiGround: '#163f2e',
+    hemiIntensity: 1.15,
+    dirColor: '#fff1c9',
+    dirIntensity: 1.55,
+    accentA: '#ff9f1c',
+    accentB: '#22d38a',
+    floorEmissive: '#10b981',
+    horizonColor: '#194a3c',
+  },
+  classical_maestro: {
+    sky: '#240917',
+    fog: '#2c0b1c',
+    fogNear: 19,
+    fogFar: 55,
+    hemiSky: '#ffe099',
+    hemiGround: '#3d1024',
+    hemiIntensity: 1.08,
+    dirColor: '#fff2d1',
+    dirIntensity: 1.5,
+    accentA: '#ff2e63',
+    accentB: '#ffcc33',
+    floorEmissive: '#c81e4b',
+    horizonColor: '#45122b',
+  },
+};
 
 interface EnemyVisual {
   rig: SpawnedRig | null;
@@ -42,7 +111,9 @@ export class ThreeRenderer {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private fxCtx: CanvasRenderingContext2D;
-  private models = new ModelBank();
+  private snapGridUniform = { value: new THREE.Vector2(220, 124) };
+  private psxPost = new PsxPostPipeline();
+  private models: ModelBank;
 
   private width = 1280;
   private height = 720;
@@ -54,7 +125,7 @@ export class ThreeRenderer {
   private entityGroup = new THREE.Group();
   private vfxGroup = new THREE.Group();
 
-  // Dynamic lights
+  // Dynamic lights & animated arena pieces
   private hemiLight: THREE.HemisphereLight;
   private dirLight: THREE.DirectionalLight;
   private heroLight: THREE.PointLight;
@@ -64,6 +135,7 @@ export class ThreeRenderer {
   private floorMat: THREE.MeshStandardMaterial | null = null;
   private centerRingMesh: THREE.Mesh | null = null;
   private spotlightCones: THREE.Mesh[] = [];
+  private floatingCrystals: THREE.Mesh[] = [];
 
   // Hero visual state
   private heroGroup = new THREE.Group();
@@ -83,13 +155,13 @@ export class ThreeRenderer {
   private burstParticles: BurstParticle[] = [];
   private transientVfx: THREE.Object3D[] = [];
 
-  // Shared geometries for high FPS
-  private gemGeo = new THREE.OctahedronGeometry(0.32, 0);
-  private healGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.56, 8);
-  private noteGeo = new THREE.OctahedronGeometry(0.28, 0);
-  private beamGeo = new THREE.CylinderGeometry(0.16, 0.16, 1.35, 8);
-  private orbGeo = new THREE.SphereGeometry(0.3, 10, 8);
-  private debrisGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+  // Shared chunky low-poly PS1 geometries for high FPS & faceted charm
+  private gemGeo = new THREE.OctahedronGeometry(0.34, 0);
+  private healGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.56, 6);
+  private noteGeo = new THREE.OctahedronGeometry(0.3, 0);
+  private beamGeo = new THREE.CylinderGeometry(0.17, 0.17, 1.38, 5);
+  private orbGeo = new THREE.IcosahedronGeometry(0.32, 0);
+  private debrisGeo = new THREE.TetrahedronGeometry(0.24, 0);
 
   // Raycaster for 3D ground mouse aim
   private raycaster = new THREE.Raycaster();
@@ -102,15 +174,17 @@ export class ThreeRenderer {
     webglCanvas: HTMLCanvasElement,
     private fxCanvas: HTMLCanvasElement,
   ) {
+    this.models = new ModelBank(this.snapGridUniform);
+
     this.renderer = new THREE.WebGLRenderer({
       canvas: webglCanvas,
-      antialias: true,
+      antialias: false, // Razor-sharp PS1 pixels with zero anti-alias blur
       powerPreference: 'high-performance',
     });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.shadowMap.type = THREE.BasicShadowMap; // Authentic hard-edged PS1 shadows
+    this.renderer.toneMapping = THREE.LinearToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
 
     const fxCtx = fxCanvas.getContext('2d');
     if (!fxCtx) throw new Error('Could not acquire 2D FX overlay context');
@@ -120,13 +194,13 @@ export class ThreeRenderer {
     this.camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.5, 160);
 
     // Base lighting rig
-    this.hemiLight = new THREE.HemisphereLight('#c4b5fd', '#1e1b4b', 0.95);
+    this.hemiLight = new THREE.HemisphereLight('#c4b5fd', '#2d1157', 1.05);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight('#ffffff', 1.45);
+    this.dirLight = new THREE.DirectionalLight('#ffffff', 1.5);
     this.dirLight.position.set(14, 28, 16);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.shadow.mapSize.set(512, 512);
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 90;
     const s = 26;
@@ -137,38 +211,36 @@ export class ThreeRenderer {
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
 
-    this.heroLight = new THREE.PointLight('#ff3d81', 3.5, 16);
+    this.heroLight = new THREE.PointLight('#ff2a85', 3.6, 16);
     this.heroLight.position.set(0, 3.2, 0);
     this.scene.add(this.heroLight);
 
-    this.accentLightA = new THREE.PointLight('#22d3ee', 2.4, 34);
-    this.accentLightB = new THREE.PointLight('#facc15', 2.4, 34);
+    this.accentLightA = new THREE.PointLight('#00f0ff', 2.8, 36);
+    this.accentLightB = new THREE.PointLight('#ffd166', 2.8, 36);
     this.scene.add(this.accentLightA, this.accentLightB);
 
     this.scene.add(this.arenaGroup, this.entityGroup, this.vfxGroup);
 
-    // Diegetic 3D Beat Rings around the hero's feet
-    this.heroBeatRingOuter = new THREE.Mesh(
-      new THREE.RingGeometry(0.92, 1.0, 36),
-      new THREE.MeshBasicMaterial({
-        color: '#22d3ee',
-        transparent: true,
-        opacity: 0.45,
-        side: THREE.DoubleSide,
-      }),
-    );
+    // Diegetic 3D Beat Rings around the hero's feet (chunky 16-sided PS1 polygon ring)
+    const outerRingMat = new THREE.MeshBasicMaterial({
+      color: '#00f0ff',
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+    });
+    applyPsxMaterial(outerRingMat, this.snapGridUniform, { flatShading: false });
+    this.heroBeatRingOuter = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.04, 16), outerRingMat);
     this.heroBeatRingOuter.rotation.x = -Math.PI * 0.5;
     this.heroBeatRingOuter.position.y = 0.06;
 
-    this.heroBeatRingTarget = new THREE.Mesh(
-      new THREE.RingGeometry(1.05, 1.18, 36),
-      new THREE.MeshBasicMaterial({
-        color: '#ff3d81',
-        transparent: true,
-        opacity: 0.55,
-        side: THREE.DoubleSide,
-      }),
-    );
+    const targetRingMat = new THREE.MeshBasicMaterial({
+      color: '#ff2a85',
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+    });
+    applyPsxMaterial(targetRingMat, this.snapGridUniform, { flatShading: false });
+    this.heroBeatRingTarget = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.2, 16), targetRingMat);
     this.heroBeatRingTarget.rotation.x = -Math.PI * 0.5;
     this.heroBeatRingTarget.position.y = 0.05;
 
@@ -187,11 +259,13 @@ export class ThreeRenderer {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
 
-    this.renderer.setPixelRatio(dpr);
+    // Keep WebGL output canvas at 1:1 CSS pixels so nearest-neighbor PS1 upscale stays crisp & fast
+    this.renderer.setPixelRatio(1);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / Math.max(1, this.height);
     this.camera.updateProjectionMatrix();
 
+    // Keep 2D text/beat-bar overlay crisp at device DPR
     this.fxCanvas.width = Math.floor(this.width * dpr);
     this.fxCanvas.height = Math.floor(this.height * dpr);
     this.fxCanvas.style.width = `${this.width}px`;
@@ -229,6 +303,20 @@ export class ThreeRenderer {
     const pulse = engine.settings.reducedFlash ? snap.pulse * 0.35 : snap.pulse;
     const fever = engine.player.feverTimer > 0;
 
+    // Configure PlayStation 1 vertex snapping grid + post-process resolution & CRT scanlines
+    const psxMode = engine.settings.psxMode;
+    if (psxMode === 'classic') {
+      this.snapGridUniform.value.set(148, 86);
+    } else if (psxMode === 'crisp') {
+      this.snapGridUniform.value.set(220, 124);
+    } else {
+      this.snapGridUniform.value.set(0, 0);
+    }
+    this.psxPost.configure(this.width, this.height, {
+      mode: psxMode,
+      scanlines: engine.settings.crtScanlines,
+    });
+
     // Rebuild 3D themed world & hero rig whenever character changes or models finish loading
     if (this.builtThemeId !== theme.id || this.propsNeedRebuild) {
       this.buildArenaTheme(theme);
@@ -239,7 +327,7 @@ export class ThreeRenderer {
 
     // Animate floor texture & lighting to the beat
     if (this.floorMesh) {
-      // Infinite-feeling floor scrolling with hero
+      // Infinite-feeling floor scrolling with hero (snapped cleanly to tile size)
       const snapTile = 4;
       const hx = engine.screen === 'title' ? 0 : engine.player.x * WORLD_SCALE;
       const hz = engine.screen === 'title' ? 0 : engine.player.y * WORLD_SCALE;
@@ -247,7 +335,7 @@ export class ThreeRenderer {
       this.floorMesh.position.z = Math.floor(hz / snapTile) * snapTile;
     }
     if (this.floorMat) {
-      this.floorMat.emissiveIntensity = fever ? 0.34 + pulse * 0.28 : 0.14 + pulse * 0.18;
+      this.floorMat.emissiveIntensity = fever ? 0.38 + pulse * 0.28 : 0.16 + pulse * 0.18;
     }
     if (this.centerRingMesh) {
       this.centerRingMesh.rotation.z = nowSec * 0.45;
@@ -255,15 +343,23 @@ export class ThreeRenderer {
       this.centerRingMesh.scale.set(s, s, 1);
     }
 
+    // Spin floating PS1 low-poly crystal beacons to the beat
+    this.floatingCrystals.forEach((crystal, idx) => {
+      crystal.rotation.y = nowSec * 1.4 + idx * 0.8;
+      crystal.rotation.x = Math.sin(nowSec * 1.1 + idx) * 0.28;
+      const baseY = crystal.userData.baseY as number;
+      crystal.position.y = baseY + Math.sin(nowSec * 2.4 + idx) * 0.28 + pulse * 0.18;
+    });
+
     // Animate sweeping 3D stage spotlights
     this.spotlightCones.forEach((cone, idx) => {
       cone.rotation.z = Math.sin(nowSec * (0.7 + idx * 0.15) + idx * 1.5) * 0.38;
       cone.rotation.x = Math.cos(nowSec * (0.55 + idx * 0.12) + idx) * 0.24;
       const mat = cone.material as THREE.MeshBasicMaterial;
-      mat.opacity = fever ? 0.14 + pulse * 0.08 : 0.065 + pulse * 0.05;
+      mat.opacity = fever ? 0.16 + pulse * 0.08 : 0.08 + pulse * 0.05;
     });
 
-    // Camera choreography: dramatic turntable orbit on Character Select, Megabonk chase-cam in combat!
+    // Camera choreography: dramatic turntable orbit on Character Select, chase-cam in combat
     const shakeAmt = engine.screenShake * 0.045;
     const shakeX = shakeAmt > 0.01 ? (Math.random() - 0.5) * shakeAmt : 0;
     const shakeY = shakeAmt > 0.01 ? (Math.random() - 0.5) * shakeAmt : 0;
@@ -299,124 +395,150 @@ export class ThreeRenderer {
     // Dynamic accent lights around arena
     const heroX = engine.screen === 'title' ? 0 : engine.player.x * WORLD_SCALE;
     const heroZ = engine.screen === 'title' ? 0 : engine.player.y * WORLD_SCALE;
+    const pal = PSX_PALETTES[theme.id];
     this.heroLight.position.set(heroX, 3.2, heroZ);
-    this.heroLight.color.set(fever ? theme.uiTheme.gold : theme.uiTheme.accent);
-    this.heroLight.intensity = (fever ? 5.2 : 3.4) + pulse * 1.6;
+    this.heroLight.color.set(fever ? theme.uiTheme.gold : pal.accentA);
+    this.heroLight.intensity = (fever ? 5.6 : 3.8) + pulse * 1.6;
 
     this.accentLightA.position.set(heroX + Math.cos(nowSec) * 11, 5.5, heroZ + Math.sin(nowSec) * 11);
     this.accentLightB.position.set(heroX - Math.cos(nowSec * 0.8) * 11, 5.5, heroZ - Math.sin(nowSec * 0.8) * 11);
 
-    this.renderer.render(this.scene, this.camera);
+    // Render 3D scene through low-res PS1 Bayer dithering + CRT post-pipeline
+    this.psxPost.render(this.renderer, this.scene, this.camera);
     this.render2DOverlay(engine, theme, snap.beatPhase, pulse);
   }
 
-  // ==================== 3D THEMED ARENA BUILDER ====================
+  // ==================== 3D THEMED PS1 ARENA BUILDER ====================
+
+  private makePsxStdMat(params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+    const mat = new THREE.MeshStandardMaterial({
+      roughness: 0.86,
+      metalness: 0.08,
+      ...params,
+    });
+    applyPsxMaterial(mat, this.snapGridUniform, { flatShading: true });
+    return mat;
+  }
 
   private buildArenaTheme(theme: CharacterTheme): void {
     while (this.arenaGroup.children.length > 0) {
       this.arenaGroup.remove(this.arenaGroup.children[0]);
     }
     this.spotlightCones = [];
+    this.floatingCrystals = [];
 
-    // Sky / Fog / Lighting palette per character
-    this.scene.background = new THREE.Color(theme.uiTheme.bg);
-    this.scene.fog = new THREE.FogExp2(theme.uiTheme.bg, theme.id === 'scottish_bard' ? 0.014 : 0.012);
+    const pal = PSX_PALETTES[theme.id];
 
-    this.hemiLight.color.set(theme.id === 'scottish_bard' ? '#d1fae5' : theme.id === 'classical_maestro' ? '#fde68a' : '#e0e7ff');
-    this.hemiLight.groundColor.set(theme.uiTheme.floorTileB);
-    this.dirLight.color.set(theme.id === 'edm_club' ? '#f0f9ff' : '#fff7ed');
-    this.accentLightA.color.set(theme.uiTheme.accent);
-    this.accentLightB.color.set(theme.uiTheme.secondary);
+    // Iconic PS1 colored sky & linear dithered distance fog
+    this.scene.background = new THREE.Color(pal.sky);
+    this.scene.fog = new THREE.Fog(pal.fog, pal.fogNear, pal.fogFar);
 
-    // Procedural high-contrast tiled 3D floor texture
+    this.hemiLight.color.set(pal.hemiSky);
+    this.hemiLight.groundColor.set(pal.hemiGround);
+    this.hemiLight.intensity = pal.hemiIntensity;
+    this.dirLight.color.set(pal.dirColor);
+    this.dirLight.intensity = pal.dirIntensity;
+    this.accentLightA.color.set(pal.accentA);
+    this.accentLightB.color.set(pal.accentB);
+
+    // Crisp 64x64 pixel-art PS1 floor texture (NearestFilter, zero mipmap blur)
     const floorTex = this.createArenaFloorTexture(theme);
     floorTex.wrapS = THREE.RepeatWrapping;
     floorTex.wrapT = THREE.RepeatWrapping;
-    floorTex.repeat.set(36, 36);
+    floorTex.repeat.set(40, 40);
 
     this.floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      emissive: new THREE.Color(theme.uiTheme.accent),
+      emissive: new THREE.Color(pal.floorEmissive),
       emissiveMap: floorTex,
-      emissiveIntensity: 0.16,
-      roughness: theme.id === 'scottish_bard' ? 0.88 : 0.48,
-      metalness: theme.id === 'edm_club' ? 0.3 : 0.1,
+      emissiveIntensity: 0.18,
+      roughness: 0.88,
+      metalness: 0.05,
     });
-    this.floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(144, 144), this.floorMat);
+    applyPsxMaterial(this.floorMat, this.snapGridUniform, { flatShading: false });
+    // Subdivide ground plane so PS1 vertex snapping & fog gradients look rich across tiles
+    this.floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 160, 28, 28), this.floorMat);
     this.floorMesh.rotation.x = -Math.PI * 0.5;
     this.floorMesh.receiveShadow = true;
     this.arenaGroup.add(this.floorMesh);
 
-    // Stage Centerpiece Ring at (0, 0)
-    this.centerRingMesh = new THREE.Mesh(
-      new THREE.RingGeometry(4.4, 4.9, 48),
-      new THREE.MeshBasicMaterial({
-        color: theme.uiTheme.gold,
-        transparent: true,
-        opacity: 0.5,
-        side: THREE.DoubleSide,
-      }),
-    );
+    // Chunky 16-sided PS1 Stage Centerpiece Ring at (0, 0)
+    const centerRingMat = new THREE.MeshBasicMaterial({
+      color: theme.uiTheme.gold,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    });
+    applyPsxMaterial(centerRingMat, this.snapGridUniform, { flatShading: false });
+    this.centerRingMesh = new THREE.Mesh(new THREE.RingGeometry(4.3, 4.95, 16), centerRingMat);
     this.centerRingMesh.rotation.x = -Math.PI * 0.5;
     this.centerRingMesh.position.y = 0.04;
     this.arenaGroup.add(this.centerRingMesh);
 
-    // Perimeter 3D Landmarks & Stage Props (Kenney CC0 3D GLBs + Custom Sculpted Monuments!)
+    // Perimeter 3D Landmarks & Stage Props (24 layered Kenney CC0 3D GLBs + Glowing PS1 Crystals)
     const propPaths = CHARACTER_MODEL_PATHS[theme.id].props;
-    const landmarkCount = 16;
+    const landmarkCount = 24;
     for (let i = 0; i < landmarkCount; i += 1) {
       const a = (i / landmarkCount) * Math.PI * 2;
-      const dist = i % 2 === 0 ? 22 : 34;
+      const isInner = i % 2 === 0;
+      const dist = isInner ? 21 : 33;
       const px = Math.cos(a) * dist;
       const pz = Math.sin(a) * dist;
       const path = propPaths[i % propPaths.length];
-      const rig = this.models.instantiate(path, i % 2 === 0 ? 4.4 : 5.6);
+      const rig = this.models.instantiate(path, isInner ? 4.4 : 5.8);
       if (rig) {
         rig.root.position.set(px, 0, pz);
         rig.root.rotation.y = -a + Math.PI * 0.5;
         this.arenaGroup.add(rig.root);
       } else {
-        // Clean low-poly pillar fallback while GLB streams
         const col = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.65, 0.85, 4.5, 6),
-          new THREE.MeshStandardMaterial({ color: theme.uiTheme.floorTileA, roughness: 0.7 }),
+          new THREE.CylinderGeometry(0.62, 0.88, 4.5, 5),
+          this.makePsxStdMat({ color: pal.horizonColor }),
         );
         col.position.set(px, 2.25, pz);
         col.castShadow = true;
         this.arenaGroup.add(col);
       }
 
-      // Add glowing crystal/torch/speaker beacon atop inner ring landmarks
-      if (i % 2 === 0) {
+      // Floating spinning faceted PS1 beacons atop inner ring landmarks
+      if (isInner) {
+        const beaconColor = i % 4 === 0 ? pal.accentA : pal.accentB;
         const beacon = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.45, 0),
-          new THREE.MeshStandardMaterial({
-            color: i % 4 === 0 ? theme.uiTheme.accent : theme.uiTheme.secondary,
-            emissive: i % 4 === 0 ? theme.uiTheme.accent : theme.uiTheme.secondary,
-            emissiveIntensity: 1.5,
+          new THREE.OctahedronGeometry(0.54, 0),
+          this.makePsxStdMat({
+            color: beaconColor,
+            emissive: beaconColor,
+            emissiveIntensity: 1.4,
+            roughness: 0.4,
           }),
         );
-        beacon.position.set(px, 5.2, pz);
+        beacon.position.set(px, 5.4, pz);
+        beacon.userData.baseY = 5.4;
         this.arenaGroup.add(beacon);
+        this.floatingCrystals.push(beacon);
       }
     }
 
-    // Iconic Heroic Backdrop Monument North of Stage Center!
-    this.buildStageMonument(theme);
+    // Extra dense low-poly PS1 scenery & distant horizon peaks/spires
+    this.buildExtraPsxScenery(theme, pal);
 
-    // Sweeping Volumetric 3D Stage Spotlights
-    const coneGeo = new THREE.ConeGeometry(4.2, 22, 16, 1, true);
+    // Iconic Heroic Backdrop Monument North of Stage Center!
+    this.buildStageMonument(theme, pal);
+
+    // Sweeping Low-Poly 3D Stage Spotlights (7-sided cones for geometric PS1 look)
+    const coneGeo = new THREE.ConeGeometry(4.4, 22, 7, 1, true);
     coneGeo.translate(0, -11, 0);
     for (let i = 0; i < 4; i += 1) {
       const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
       const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? theme.uiTheme.spotlightA : theme.uiTheme.spotlightB,
+        color: i % 2 === 0 ? pal.accentA : pal.accentB,
         transparent: true,
-        opacity: 0.08,
+        opacity: 0.1,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
+      applyPsxMaterial(mat, this.snapGridUniform, { flatShading: false });
       const cone = new THREE.Mesh(coneGeo, mat);
       cone.position.set(Math.cos(a) * 18, 17, Math.sin(a) * 18);
       this.arenaGroup.add(cone);
@@ -424,129 +546,314 @@ export class ThreeRenderer {
     }
   }
 
-  private buildStageMonument(theme: CharacterTheme): void {
+  private buildExtraPsxScenery(theme: CharacterTheme, pal: PsxWorldPalette): void {
+    // 1. Mid-ground chunky polygonal theme props (16 scattered around the perimeter)
+    const propCount = 16;
+    for (let i = 0; i < propCount; i += 1) {
+      const a = ((i + 0.5) / propCount) * Math.PI * 2;
+      const dist = 26 + (i % 3) * 4.5;
+      const px = Math.cos(a) * dist;
+      const pz = Math.sin(a) * dist;
+
+      if (theme.id === 'scottish_bard') {
+        // Chunky Spyro/MediEvil-style multi-tiered faceted Highland Pine Tree!
+        const tree = new THREE.Group();
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.45, 2.2, 5),
+          this.makePsxStdMat({ color: '#5c3a21' }),
+        );
+        trunk.position.y = 1.1;
+        tree.add(trunk);
+
+        const foliageColors = ['#15803d', '#16a34a', '#22c55e'];
+        for (let tier = 0; tier < 3; tier += 1) {
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(2.1 - tier * 0.45, 2.6 - tier * 0.2, 5),
+            this.makePsxStdMat({ color: foliageColors[tier] }),
+          );
+          cone.position.y = 2.6 + tier * 1.45;
+          cone.rotation.y = tier * 0.6;
+          cone.castShadow = true;
+          tree.add(cone);
+        }
+        tree.position.set(px, 0, pz);
+        this.arenaGroup.add(tree);
+      } else if (theme.id === 'classical_maestro') {
+        // Baroque Gilded Candelabra Pillar with Diamond Flame!
+        const pillar = new THREE.Group();
+        const base = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.65, 0.9, 0.9, 6),
+          this.makePsxStdMat({ color: '#4c1127' }),
+        );
+        base.position.y = 0.45;
+        const shaft = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.42, 4.4, 6),
+          this.makePsxStdMat({ color: '#d4a017', emissive: '#6e4a05', emissiveIntensity: 0.25 }),
+        );
+        shaft.position.y = 2.9;
+        const cup = new THREE.Mesh(
+          new THREE.ConeGeometry(0.9, 0.8, 6),
+          this.makePsxStdMat({ color: '#facc15' }),
+        );
+        cup.rotation.x = Math.PI;
+        cup.position.y = 5.3;
+        const flame = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.48, 0),
+          this.makePsxStdMat({ color: '#ff9f1c', emissive: '#ff5e1a', emissiveIntensity: 1.8 }),
+        );
+        flame.scale.set(0.75, 1.5, 0.75);
+        flame.position.y = 6.1;
+        flame.userData.baseY = 6.1;
+        this.floatingCrystals.push(flame);
+        pillar.add(base, shaft, cup, flame);
+        pillar.position.set(px, 0, pz);
+        this.arenaGroup.add(pillar);
+      } else {
+        // Wipeout/Ridge Racer-style Neon Crystal Prism Obelisk & Floating Equalizer Bar!
+        const obelisk = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.25, 0.95, 5.4, 4),
+          this.makePsxStdMat({ color: '#2b125c', emissive: '#1e0b42', emissiveIntensity: 0.4 }),
+        );
+        body.position.y = 2.7;
+        const neonRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.95, 0.14, 4, 6),
+          this.makePsxStdMat({
+            color: i % 2 === 0 ? '#00f0ff' : '#ff2a85',
+            emissive: i % 2 === 0 ? '#00f0ff' : '#ff2a85',
+            emissiveIntensity: 1.5,
+          }),
+        );
+        neonRing.rotation.x = Math.PI * 0.5;
+        neonRing.position.y = 3.2;
+        const crown = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.55, 0),
+          this.makePsxStdMat({
+            color: i % 2 === 0 ? '#ffd166' : '#ff2a85',
+            emissive: i % 2 === 0 ? '#ffd166' : '#ff2a85',
+            emissiveIntensity: 1.4,
+          }),
+        );
+        crown.position.y = 6.2;
+        crown.userData.baseY = 6.2;
+        this.floatingCrystals.push(crown);
+        obelisk.add(body, neonRing, crown);
+        obelisk.position.set(px, 0, pz);
+        this.arenaGroup.add(obelisk);
+      }
+    }
+
+    // 2. Distant Low-Poly Horizon Ring (PS1 mountains / gothic spires / cyber towers emerging from dithered fog!)
+    const horizonCount = 20;
+    const horizonMat = this.makePsxStdMat({
+      color: pal.horizonColor,
+      emissive: pal.fog,
+      emissiveIntensity: 0.35,
+    });
+    for (let i = 0; i < horizonCount; i += 1) {
+      const a = (i / horizonCount) * Math.PI * 2;
+      const dist = 44 + (i % 2) * 5;
+      const h = 9 + (i % 4) * 3.5;
+      const geo =
+        theme.id === 'edm_club'
+          ? new THREE.BoxGeometry(3.8, h, 3.8)
+          : new THREE.ConeGeometry(4.6, h, 4);
+      const peak = new THREE.Mesh(geo, horizonMat);
+      peak.position.set(Math.cos(a) * dist, h * 0.5 - 0.5, Math.sin(a) * dist);
+      peak.rotation.y = a + i * 0.5;
+      this.arenaGroup.add(peak);
+    }
+  }
+
+  private buildStageMonument(theme: CharacterTheme, pal: PsxWorldPalette): void {
     const mon = new THREE.Group();
     mon.position.set(0, 0, -24);
 
     if (theme.id === 'classical_maestro') {
-      // Towering Golden Cathedral Pipe Organ!
-      const pipeMat = new THREE.MeshStandardMaterial({
-        color: '#eab308',
-        emissive: '#78350f',
-        emissiveIntensity: 0.35,
-        metalness: 0.78,
-        roughness: 0.25,
+      // Towering Golden Cathedral Pipe Organ (faceted low-poly 5-sided brass pipes!)
+      const pipeMat = this.makePsxStdMat({
+        color: '#ffd036',
+        emissive: '#9a5b08',
+        emissiveIntensity: 0.4,
+        metalness: 0.35,
+        roughness: 0.45,
       });
       const base = new THREE.Mesh(
-        new THREE.BoxGeometry(10, 2.2, 2.5),
-        new THREE.MeshStandardMaterial({ color: '#3b0a18', roughness: 0.6 }),
+        new THREE.BoxGeometry(10.6, 2.4, 2.6),
+        this.makePsxStdMat({ color: '#52112a' }),
       );
-      base.position.y = 1.1;
+      base.position.y = 1.2;
       mon.add(base);
       for (let i = -5; i <= 5; i += 1) {
-        const h = 9.5 - Math.abs(i) * 0.85;
-        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, h, 8), pipeMat);
-        pipe.position.set(i * 0.82, 2.2 + h * 0.5, 0);
+        const h = 10.2 - Math.abs(i) * 0.85;
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, h, 5), pipeMat);
+        pipe.position.set(i * 0.84, 2.4 + h * 0.5, 0);
         pipe.castShadow = true;
         mon.add(pipe);
       }
     } else if (theme.id === 'scottish_bard') {
-      // Ancient Highland Standing Stone Arch & Bonfire!
-      const stoneMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.92 });
-      const left = new THREE.Mesh(new THREE.BoxGeometry(1.6, 7.2, 1.5), stoneMat);
-      left.position.set(-3.2, 3.6, 0);
-      left.rotation.z = 0.06;
-      const right = new THREE.Mesh(new THREE.BoxGeometry(1.6, 7.2, 1.5), stoneMat);
-      right.position.set(3.2, 3.6, 0);
-      right.rotation.z = -0.06;
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(9.2, 1.6, 1.9), stoneMat);
-      lintel.position.set(0, 7.4, 0);
+      // Ancient Highland Standing Stone Arch & Blazing Low-Poly Bonfire!
+      const stoneMat = this.makePsxStdMat({ color: '#47685c' });
+      const mossMat = this.makePsxStdMat({ color: '#22c55e' });
+      const left = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.05, 7.6, 5), stoneMat);
+      left.position.set(-3.3, 3.8, 0);
+      left.rotation.z = 0.07;
+      const right = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.05, 7.6, 5), stoneMat);
+      right.position.set(3.3, 3.8, 0);
+      right.rotation.z = -0.07;
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.65, 2.0), stoneMat);
+      lintel.position.set(0, 7.6, 0);
+      const mossCap = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.38, 2.1), mossMat);
+      mossCap.position.set(0, 8.5, 0);
       const flame = new THREE.Mesh(
-        new THREE.ConeGeometry(1.2, 2.8, 7),
-        new THREE.MeshStandardMaterial({
-          color: '#f59e0b',
-          emissive: '#f59e0b',
-          emissiveIntensity: 1.8,
+        new THREE.ConeGeometry(1.35, 3.2, 5),
+        this.makePsxStdMat({
+          color: '#ffb703',
+          emissive: '#ff6b00',
+          emissiveIntensity: 1.9,
         }),
       );
-      flame.position.set(0, 1.4, 0.8);
-      mon.add(left, right, lintel, flame);
+      flame.position.set(0, 1.6, 0.85);
+      mon.add(left, right, lintel, mossCap, flame);
     } else {
-      // Colossal Neon EDM DJ Booth & Subwoofer Wall!
-      const boothMat = new THREE.MeshStandardMaterial({ color: '#110d24', roughness: 0.4, metalness: 0.5 });
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(11, 5.2, 2.4), boothMat);
-      frame.position.y = 2.6;
+      // Colossal PS1 Cyber-Club DJ Booth & Glowing Faceted Disco Prism!
+      const boothMat = this.makePsxStdMat({ color: '#230e4d' });
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(11.4, 5.4, 2.5), boothMat);
+      frame.position.y = 2.7;
       const led = new THREE.Mesh(
-        new THREE.BoxGeometry(9.8, 3.8, 0.2),
-        new THREE.MeshStandardMaterial({
-          color: '#ff3d81',
-          emissive: '#22d3ee',
+        new THREE.BoxGeometry(10.0, 3.8, 0.25),
+        this.makePsxStdMat({
+          color: pal.accentA,
+          emissive: pal.accentB,
+          emissiveIntensity: 1.25,
+        }),
+      );
+      led.position.set(0, 2.8, 1.3);
+      const discoBall = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1.5, 0),
+        this.makePsxStdMat({
+          color: '#ffd166',
+          emissive: '#ff2a85',
           emissiveIntensity: 1.1,
         }),
       );
-      led.position.set(0, 2.7, 1.25);
-      mon.add(frame, led);
+      discoBall.position.set(0, 7.8, 0.5);
+      discoBall.userData.baseY = 7.8;
+      this.floatingCrystals.push(discoBall);
+      mon.add(frame, led, discoBall);
     }
 
     this.arenaGroup.add(mon);
   }
 
+  /**
+   * Generates authentic 64x64 low-resolution pixel-art PS1 ground textures with crisp
+   * NearestFilter sampling and rich, vibrant palettes!
+   */
   private createArenaFloorTexture(theme: CharacterTheme): THREE.CanvasTexture {
+    const size = 64;
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
+    c.width = size;
+    c.height = size;
     const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
 
-    ctx.fillStyle = theme.uiTheme.floorTileB;
-    ctx.fillRect(0, 0, 256, 256);
+    const px = (x: number, y: number, w: number, h: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, h);
+    };
 
     if (theme.id === 'scottish_bard') {
-      // Weathered stone courtyard blocks
-      const blocks = [
-        [4, 4, 120, 118],
-        [130, 4, 122, 118],
-        [4, 128, 78, 124],
-        [88, 128, 164, 124],
+      // Rich Spyro/MediEvil Highland Flagstone + Emerald Moss + Celtic Amber Inlays
+      px(0, 0, 64, 64, '#132a23'); // Deep mortar lines
+
+      const stones: [number, number, number, number, string, string][] = [
+        [1, 1, 30, 29, '#24473b', '#356353'],
+        [33, 1, 30, 29, '#1f3e34', '#2e584a'],
+        [1, 32, 20, 31, '#1d3a30', '#2d5648'],
+        [23, 32, 40, 31, '#264b3e', '#3a6b59'],
       ];
-      for (const [x, y, w, h] of blocks) {
-        ctx.fillStyle = theme.uiTheme.floorTileA;
-        ctx.fillRect(x, y, w, h);
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+      for (const [x, y, w, h, base, hi] of stones) {
+        px(x, y, w, h, base);
+        px(x, y, w, 2, hi); // Top bevel highlight
+        px(x, y, 2, h, hi); // Left bevel highlight
+        px(x, y + h - 2, w, 2, '#172e26'); // Bottom bevel shadow
       }
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-      ctx.fillRect(10, 10, 26, 18);
-      ctx.fillRect(190, 140, 32, 22);
+      // Crisp pixel-art moss tufts
+      px(3, 3, 6, 3, '#22c55e');
+      px(4, 6, 3, 2, '#16a34a');
+      px(48, 36, 8, 4, '#22c55e');
+      px(50, 40, 5, 2, '#4ade80');
+      px(10, 54, 6, 4, '#16a34a');
+      // Warm Celtic gold-amber rune dots
+      px(14, 14, 4, 4, '#f59e0b');
+      px(15, 15, 2, 2, '#fde047');
+      px(42, 46, 4, 4, '#f59e0b');
+      px(43, 47, 2, 2, '#fde047');
+      // Pixel stone speckle
+      for (let i = 0; i < 24; i += 1) {
+        const sx = (i * 17 + 7) % 60;
+        const sy = (i * 23 + 11) % 60;
+        px(sx, sy, 2, 2, i % 2 === 0 ? '#3f7260' : '#183028');
+      }
     } else if (theme.id === 'classical_maestro') {
-      // Ornate burgundy & obsidian marble checkerboard with gold filigree border
-      ctx.fillStyle = theme.uiTheme.floorTileA;
-      ctx.fillRect(0, 0, 128, 128);
-      ctx.fillRect(128, 128, 128, 128);
-      ctx.strokeStyle = 'rgba(234, 179, 8, 0.36)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(8, 8, 112, 112);
-      ctx.strokeRect(136, 136, 112, 112);
-      ctx.strokeStyle = 'rgba(225, 29, 72, 0.25)';
-      ctx.strokeRect(136, 8, 112, 112);
-      ctx.strokeRect(8, 136, 112, 112);
+      // Castlevania / Bloodborne PSX Royal Burgundy & Amethyst Marble + Gold Filigree
+      px(0, 0, 64, 64, '#1d0d24');
+      // Checkerboard tiles
+      px(0, 0, 32, 32, '#4e132b');
+      px(32, 32, 32, 32, '#4e132b');
+      px(32, 0, 32, 32, '#281330');
+      px(0, 32, 32, 32, '#281330');
+
+      // Pixel marble diagonal veins
+      for (let k = 0; k < 10; k += 1) {
+        px(4 + k * 2, 6 + k * 2, 2, 2, '#732242');
+        px(36 + k * 2, 38 + k * 2, 2, 2, '#732242');
+        px(38 + k * 2, 22 - k * 2, 2, 2, '#3e214a');
+      }
+      // Crisp 2px antique gold inlay borders
+      const drawBorder = (ox: number, oy: number, col: string) => {
+        px(ox + 2, oy + 2, 28, 2, col);
+        px(ox + 2, oy + 28, 28, 2, col);
+        px(ox + 2, oy + 2, 2, 28, col);
+        px(ox + 28, oy + 2, 2, 28, col);
+        px(ox + 14, oy + 14, 4, 4, col);
+      };
+      drawBorder(0, 0, '#facc15');
+      drawBorder(32, 32, '#facc15');
+      drawBorder(32, 0, '#e11d48');
+      drawBorder(0, 32, '#e11d48');
     } else {
-      // Neon LED Club Tiles
-      ctx.fillStyle = theme.uiTheme.floorTileA;
-      ctx.fillRect(4, 4, 120, 120);
-      ctx.fillRect(132, 132, 120, 120);
-      ctx.strokeStyle = '#ff3d81';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(4, 4, 120, 120);
-      ctx.strokeStyle = '#22d3ee';
-      ctx.strokeRect(132, 132, 120, 120);
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.45)';
-      ctx.strokeRect(132, 4, 120, 120);
-      ctx.strokeRect(4, 132, 120, 120);
+      // Wipeout XL / Ridge Racer PS1 Neon Disco Grid — Deep Electric Indigo + Magenta/Cyan/Gold LEDs
+      px(0, 0, 64, 64, '#13082e');
+      // Four chunky 30x30 LED panels
+      px(1, 1, 30, 30, '#23104f');
+      px(33, 33, 30, 30, '#23104f');
+      px(33, 1, 30, 30, '#1b0d40');
+      px(1, 33, 30, 30, '#1b0d40');
+
+      // Bright 2px PS1 neon tile rims
+      const frame = (ox: number, oy: number, col: string, core: string) => {
+        px(ox + 1, oy + 1, 30, 2, col);
+        px(ox + 1, oy + 29, 30, 2, col);
+        px(ox + 1, oy + 1, 2, 30, col);
+        px(ox + 29, oy + 1, 2, 30, col);
+        // Inner retro pixel sub-grid
+        px(ox + 7, oy + 7, 18, 18, core);
+        px(ox + 14, oy + 14, 4, 4, col);
+      };
+      frame(0, 0, '#ff2a85', '#32146b');
+      frame(32, 32, '#00f0ff', '#162c5c');
+      frame(32, 0, '#a855f7', '#261152');
+      frame(0, 32, '#ffd166', '#2c1759');
     }
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
     return tex;
   }
 
@@ -568,17 +875,16 @@ export class ThreeRenderer {
       this.heroRigCharId = theme.id;
       this.heroGroup.add(rig.root);
     } else {
-      // Clean temporary low-poly capsule until GLB completes
       const placeholder = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.45, 0.9, 6, 10),
-        new THREE.MeshStandardMaterial({ color: theme.uiTheme.accent }),
+        new THREE.CylinderGeometry(0.42, 0.48, 1.8, 6),
+        this.makePsxStdMat({ color: theme.uiTheme.accent }),
       );
-      placeholder.position.y = 0.95;
+      placeholder.position.y = 0.9;
       placeholder.castShadow = true;
       this.heroGroup.add(placeholder);
     }
 
-    this.heroAccessory = buildHeroInstrumentAccessory(theme.id);
+    this.heroAccessory = buildHeroInstrumentAccessory(theme.id, this.snapGridUniform);
     this.heroGroup.add(this.heroAccessory);
   }
 
@@ -639,8 +945,8 @@ export class ThreeRenderer {
     const owned = engine.getOwnedInstrumentList();
     while (this.heroInstrumentOrbs.length < owned.length) {
       const orb = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.22, 0),
-        new THREE.MeshStandardMaterial({ emissiveIntensity: 1.4, roughness: 0.2 }),
+        new THREE.OctahedronGeometry(0.24, 0),
+        this.makePsxStdMat({ emissiveIntensity: 1.5, roughness: 0.35 }),
       );
       this.vfxGroup.add(orb);
       this.heroInstrumentOrbs.push(orb);
@@ -717,7 +1023,7 @@ export class ThreeRenderer {
         vis.crown.rotation.y = nowSec * 1.8;
       }
 
-      // Bright white Megabonk hit-flash on damage!
+      // Bright white hit-flash on damage
       const flash = e.hitFlash > 0.15;
       const stunned = e.stunTimer > 0;
       const targets = vis.rig ? vis.rig.meshes : [vis.fallback];
@@ -742,15 +1048,14 @@ export class ThreeRenderer {
       // Dasher 3D laser telegraph lane on the arena floor
       if (e.kind === 'dasher' && e.telegraphTimer > 0) {
         if (!vis.telegraphLine) {
-          vis.telegraphLine = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.28, 5.5),
-            new THREE.MeshBasicMaterial({
-              color: theme.uiTheme.secondary,
-              transparent: true,
-              opacity: 0.72,
-              side: THREE.DoubleSide,
-            }),
-          );
+          const telMat = new THREE.MeshBasicMaterial({
+            color: theme.uiTheme.secondary,
+            transparent: true,
+            opacity: 0.78,
+            side: THREE.DoubleSide,
+          });
+          applyPsxMaterial(telMat, this.snapGridUniform, { flatShading: false });
+          vis.telegraphLine = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 5.5), telMat);
           vis.telegraphLine.rotation.x = -Math.PI * 0.5;
           this.vfxGroup.add(vis.telegraphLine);
         }
@@ -767,7 +1072,7 @@ export class ThreeRenderer {
       }
     }
 
-    // Remove defeated enemies with juicy 3D voxel pop particles!
+    // Remove defeated enemies with juicy 3D PS1 polygon burst particles
     for (const [id, vis] of this.enemyVisuals.entries()) {
       if (!aliveIds.has(id)) {
         this.spawnDeathBurst(vis.lastX, vis.lastZ, vis.tint, vis.isBoss ? 18 : 6);
@@ -784,10 +1089,10 @@ export class ThreeRenderer {
       e.kind === 'boss' ? 4.2 : e.kind === 'brute' ? 2.45 : e.kind === 'caster' ? 1.9 : 1.58;
 
     const fallback = new THREE.Mesh(
-      new THREE.CapsuleGeometry(e.radius * WORLD_SCALE * 0.85, targetHeight * 0.45, 5, 8),
-      new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.5 }),
+      new THREE.CylinderGeometry(e.radius * WORLD_SCALE * 0.72, e.radius * WORLD_SCALE * 0.9, targetHeight * 0.85, 5),
+      this.makePsxStdMat({ color: e.color }),
     );
-    fallback.position.y = targetHeight * 0.5;
+    fallback.position.y = targetHeight * 0.45;
     fallback.castShadow = true;
 
     const rig = this.models.instantiate(url, targetHeight, e.color);
@@ -799,7 +1104,7 @@ export class ThreeRenderer {
 
     let crown: THREE.Group | undefined;
     if (e.kind === 'boss') {
-      crown = buildBossCrown(e.color);
+      crown = buildBossCrown(e.color, this.snapGridUniform);
       crown.position.y = targetHeight + 0.55;
       group.add(crown);
     }
@@ -820,11 +1125,11 @@ export class ThreeRenderer {
   }
 
   private spawnDeathBurst(x: number, z: number, color: string, count: number): void {
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = this.makePsxStdMat({
       color,
       emissive: color,
-      emissiveIntensity: 0.9,
-      roughness: 0.3,
+      emissiveIntensity: 1.0,
+      roughness: 0.4,
     });
     for (let i = 0; i < count; i += 1) {
       if (this.burstParticles.length > 140) break;
@@ -875,11 +1180,11 @@ export class ThreeRenderer {
       if (!mesh) {
         mesh = new THREE.Mesh(
           gem.heal ? this.healGeo : this.gemGeo,
-          new THREE.MeshStandardMaterial({
+          this.makePsxStdMat({
             color: gem.color,
             emissive: gem.color,
-            emissiveIntensity: 1.15,
-            roughness: 0.2,
+            emissiveIntensity: 1.25,
+            roughness: 0.3,
           }),
         );
         mesh.castShadow = true;
@@ -905,11 +1210,11 @@ export class ThreeRenderer {
       let g = this.projMeshes.get(p.id);
       if (!g) {
         g = new THREE.Group();
-        const mat = new THREE.MeshStandardMaterial({
+        const mat = this.makePsxStdMat({
           color: p.color,
           emissive: p.color,
-          emissiveIntensity: 1.5,
-          roughness: 0.2,
+          emissiveIntensity: 1.55,
+          roughness: 0.3,
         });
         const geo = p.kind === 'beam' ? this.beamGeo : p.kind === 'note' ? this.noteGeo : this.orbGeo;
         const m = new THREE.Mesh(geo, mat);
@@ -946,19 +1251,18 @@ export class ThreeRenderer {
         g = new THREE.Group();
         const r = z.radius * WORLD_SCALE;
         const disc = new THREE.Mesh(
-          new THREE.CylinderGeometry(r, r, 0.08, 28),
-          new THREE.MeshStandardMaterial({
+          new THREE.CylinderGeometry(r, r, 0.08, 12),
+          this.makePsxStdMat({
             color: '#0f172a',
             emissive: zoneColor,
-            emissiveIntensity: 0.45,
+            emissiveIntensity: 0.55,
             transparent: true,
-            opacity: 0.62,
+            opacity: 0.65,
           }),
         );
-        const rim = new THREE.Mesh(
-          new THREE.TorusGeometry(r, 0.09, 8, 32),
-          new THREE.MeshBasicMaterial({ color: zoneColor }),
-        );
+        const rimMat = new THREE.MeshBasicMaterial({ color: zoneColor });
+        applyPsxMaterial(rimMat, this.snapGridUniform, { flatShading: false });
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.1, 4, 14), rimMat);
         rim.rotation.x = Math.PI * 0.5;
         rim.position.y = 0.06;
         g.add(disc, rim);
@@ -986,8 +1290,8 @@ export class ThreeRenderer {
 
     while (this.stringBlades.length < count) {
       const blade = new THREE.Mesh(
-        new THREE.ConeGeometry(0.24, 1.05, 5),
-        new THREE.MeshStandardMaterial({
+        new THREE.ConeGeometry(0.26, 1.08, 4),
+        this.makePsxStdMat({
           color: '#ffffff',
           emissive: color,
           emissiveIntensity: 1.7,
@@ -1031,14 +1335,16 @@ export class ThreeRenderer {
 
       if (ef.kind === 'ring' || ef.kind === 'drop_nova') {
         const r = Math.max(0.2, ef.radius * WORLD_SCALE);
-        const tube = ef.kind === 'drop_nova' ? 0.28 * t : 0.12 * t;
+        const tube = ef.kind === 'drop_nova' ? 0.28 * t : 0.13 * t;
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: ef.color,
+          transparent: true,
+          opacity: t * 0.9,
+        });
+        applyPsxMaterial(ringMat, this.snapGridUniform, { flatShading: false });
         const mesh = new THREE.Mesh(
-          new THREE.TorusGeometry(r, Math.max(0.03, tube), 8, 36),
-          new THREE.MeshBasicMaterial({
-            color: ef.color,
-            transparent: true,
-            opacity: t * 0.85,
-          }),
+          new THREE.TorusGeometry(r, Math.max(0.04, tube), 4, 16),
+          ringMat,
         );
         mesh.rotation.x = Math.PI * 0.5;
         mesh.position.set(ex, 0.35, ez);
@@ -1048,16 +1354,15 @@ export class ThreeRenderer {
         const r = Math.max(0.4, ef.radius * WORLD_SCALE);
         const arc = ef.arc ?? Math.PI * 0.6;
         const ang = ef.angle ?? 0;
-        const geo = new THREE.RingGeometry(r * 0.65, r, 24, 1, -arc * 0.5, arc);
-        const mesh = new THREE.Mesh(
-          geo,
-          new THREE.MeshBasicMaterial({
-            color: ef.color,
-            transparent: true,
-            opacity: t * 0.72,
-            side: THREE.DoubleSide,
-          }),
-        );
+        const geo = new THREE.RingGeometry(r * 0.65, r, 10, 1, -arc * 0.5, arc);
+        const slashMat = new THREE.MeshBasicMaterial({
+          color: ef.color,
+          transparent: true,
+          opacity: t * 0.78,
+          side: THREE.DoubleSide,
+        });
+        applyPsxMaterial(slashMat, this.snapGridUniform, { flatShading: false });
+        const mesh = new THREE.Mesh(geo, slashMat);
         mesh.rotation.x = -Math.PI * 0.5;
         mesh.rotation.z = -ang;
         mesh.position.set(ex, 0.75, ez);
