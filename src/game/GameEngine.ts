@@ -32,6 +32,8 @@ export interface InputState {
   right: boolean;
   mouseScreenX: number;
   mouseScreenY: number;
+  mouseWorldX?: number;
+  mouseWorldY?: number;
   mouseActive: boolean;
 }
 
@@ -482,10 +484,16 @@ export class GameEngine {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    // Aim toward mouse cursor if moved, else toward movement direction
+    // Aim toward raycasted 3D ground point (or 2D fallback) if mouse moved, else movement direction
     if (input.mouseActive) {
-      const worldMouseX = this.cameraX + (input.mouseScreenX - canvasWidth * 0.5);
-      const worldMouseY = this.cameraY + (input.mouseScreenY - canvasHeight * 0.5);
+      const worldMouseX =
+        input.mouseWorldX !== undefined
+          ? input.mouseWorldX
+          : this.cameraX + (input.mouseScreenX - canvasWidth * 0.5);
+      const worldMouseY =
+        input.mouseWorldY !== undefined
+          ? input.mouseWorldY
+          : this.cameraY + (input.mouseScreenY - canvasHeight * 0.5);
       p.aimAngle = Math.atan2(worldMouseY - p.y, worldMouseX - p.x);
     } else {
       p.aimAngle = p.facingAngle;

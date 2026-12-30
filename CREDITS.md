@@ -1,8 +1,8 @@
 # ENCORE — Asset Credits
 
-## 2D Character, Enemy, Pickup & Particle Sprites
-- **Kenney.nl** (`RTS Sci-fi`, `Tiny Dungeon`, `Particle Pack`) — Creative Commons Zero (**CC0 1.0 Universal**, Public Domain).
+## 3D Low-Poly Models & 2D Particle Assets
+- **Kenney.nl** (`Blocky Characters`, `Mini Arcade`, `Mini Dungeon`, `Castle Kit`, `Graveyard Kit`, `Particle Pack`) — Creative Commons Zero (**CC0 1.0 Universal**, Public Domain).
   - https://kenney.nl/assets
 
-## Procedural Audio & Key Art
-- Original Web Audio synthesis, music theory arrangements, and custom Kraken Games Studio key art & character portraits.
+## Procedural Audio, 3D Instrument Models & Key Art
+- Original Web Audio synthesis, music theory arrangements, procedural Three.js musical instrument rigs, and custom Kraken Games Studio key art & character portraits.

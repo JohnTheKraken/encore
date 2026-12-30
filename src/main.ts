@@ -1,18 +1,19 @@
 import './style.css';
 import { GameEngine, type InputState } from './game/GameEngine';
-import { CanvasRenderer } from './render/CanvasRenderer';
+import { ThreeRenderer } from './render/ThreeRenderer';
 import { OverlayManager } from './ui/OverlayManager';
 
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+  const fxCanvas = document.getElementById('fx-canvas') as HTMLCanvasElement | null;
   const hudRoot = document.getElementById('hud-root');
   const overlayRoot = document.getElementById('overlay-root');
 
-  if (!canvas || !hudRoot || !overlayRoot) {
+  if (!canvas || !fxCanvas || !hudRoot || !overlayRoot) {
     throw new Error('Missing required ENCORE DOM containers');
   }
 
-  const renderer = new CanvasRenderer(canvas);
+  const renderer = new ThreeRenderer(canvas, fxCanvas);
   const engine = new GameEngine();
   const overlays = new OverlayManager(hudRoot, overlayRoot, engine);
 
@@ -110,7 +111,6 @@ function bootstrap(): void {
     if (code === 'KeyD' || code === 'ArrowRight') input.right = false;
   });
 
-  // Render initial title screen
   overlays.renderOverlay(true);
 
   let lastTimeMs = performance.now();
@@ -120,11 +120,18 @@ function bootstrap(): void {
     const dt = (nowMs - lastTimeMs) / 1000;
     lastTimeMs = nowMs;
 
+    if (input.mouseActive && engine.screen === 'playing') {
+      const hit = renderer.screenToSimWorld(input.mouseScreenX, input.mouseScreenY);
+      if (hit) {
+        input.mouseWorldX = hit.x;
+        input.mouseWorldY = hit.y;
+      }
+    }
+
     const { width, height } = renderer.getSize();
     engine.update(dt, input, width, height);
-    renderer.render(engine, nowMs / 1000);
+    renderer.render(engine, nowMs / 1000, dt);
 
-    // Refresh DOM HUD at ~20Hz (keeps EQ bars lively without thrashing DOM)
     hudAccum += dt;
     if (hudAccum >= 0.05) {
       hudAccum = 0;
