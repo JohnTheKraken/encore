@@ -1,43 +1,35 @@
 # ENCORE
 
-**Disco-Synth Rhythm Survivors** by **Kraken Games Studio**.
+**Rhythm Survivors Roguelite** by **Kraken Games Studio**.
 
-Step onto the neon dancefloor as **Vesper**, a groove-powered Bard battling endless waves of rhythm-synced Static Drones, Bass Brutes, Treble Dashers, and **DJ Null**. Every skill you draft is a live musical instrument that layers into a real-time Web Audio disco-synth track — so every single run composes its own unique song.
+Choose from **3 distinct musical virtuosos**, each transforming the arena, UI theme, enemy roster, and procedural 8-instrument Web Audio soundtrack — so every run composes its own unique song in real time.
 
-![ENCORE Disco-Synth Rhythm Survivors](encore.jpg)
+![ENCORE Rhythm Survivors](encore.jpg)
 
-## Features
+## Playable Virtuosos & Themes
 
-- **Generative Multi-Track Soundtrack**: 8 playable instruments — *Four-on-the-Floor Drums*, *Funk Slap Bass*, *Arp Star Synth*, *Power-Chord Keytar*, *Disco Brass Section*, *Velvet Laser Strings*, *Sub-Bass 808 Turntable*, and *Talkbox Vocoder* — all harmonically locked to a live 4-bar chord progression (`Am9 → Fmaj7 → Dm9 → E7#9`).
-- **Evolving Musical Patterns (Lv.1–5 Masterwork)**: Leveling an instrument doesn't just boost damage — it unlocks syncopated grooves, harmonic octaves, 16th-note flourishes, and Masterwork solo riffs.
-- **Dead-as-Disco Active Rhythm Combat**: Instruments auto-fire on the beat while your active **Beat Accent Strike** (`LMB / J`), **Groove Dash** (`Space / Shift`), and **Encore Drop** (`E / RMB`) reward on-beat timing with combo multipliers, cooldown refunds, extra instrument accents, and Fever Overdrive.
-- **Live Stem Mixer & Run Track Playback**: Watch every active instrument pulse in the live EQ HUD, solo/mute stems in the pause menu, and play back your completed run's custom track at the end of every run.
+1. **VESPER — Neon Club DJ** (`126 BPM · A Minor · Am → F → C → G`)
+   - *Instruments*: Four-on-the-Floor Drums, Acid Sub Bass, Pluck Arp Lead, House Piano Chords, Festival Brass Drop, Trance Laser Strings, 808 Vinyl Turntable, Daft Vocoder Choir.
+   - *Arena & UI*: Reactive neon LED dancefloor, cyber club lasers, magenta/cyan HUD.
+2. **CALLUM — Highland Bard** (`118 BPM · D Dorian · Dm → C → G → Dm`)
+   - *Instruments*: Bodhrán War Drums, Celtic Lute, Highland Bagpipes (with D–A drone & chanter), Highland Harp, Carnyx War Horn, Tavern Fiddle, Standing Stone Circle, Tavern War Choir.
+   - *Arena & UI*: Torchlit Scottish castle flagstones, warm brazier glow, emerald & antique-gold Celtic HUD.
+3. **VALERIUS — Virtuoso of Storm** (`134 BPM · C Minor · Cm → Ab → Fm → G`)
+   - *Instruments*: Thunderous Timpani, Storm Solo Cello, Baroque Harpsichord, Concert Grand Piano, Symphonic Brass, Storm First Violins, Cathedral Pipe Organ, Dramatic Opera Choir.
+   - *Arena & UI*: Grand inlaid marble concert hall, golden chandelier beams, crimson velvet & gold Baroque HUD.
 
 ## Controls
 
 | Keys | Action |
 | --- | --- |
-| `WASD / Arrows` | Move Bard |
+| `WASD / Arrows` | Move Hero |
 | `LMB / J` | Beat Accent Strike (time on beat!) |
 | `Space / Shift` | Groove Dash (on-beat = shockwave & cooldown refund) |
-| `E / RMB` | Encore Drop (100% meter = Fever Overdrive) |
-| `1 / 2 / 3` | Pick Instrument / Amp Card during Mix Tape Draft |
+| `E / RMB` | Bass Drop / War Reel / Crescendo (Ultimate Overdrive) |
+| `1 / 2 / 3` | Pick Instrument / Stage Amp Card |
 | `M` | Mute / Unmute Audio |
-| `ESC` | Pause, Live Stem Mixer & Audio Offset Settings |
+| `ESC` | Pause, Live Stem Mixer (Mute/Solo) & Audio Offset Settings |
+
+See [CREDITS.md](CREDITS.md) for Kenney.nl CC0 sprite attribution.
 
 **Want all Kraken Games Studio titles in one place?** Download **[Kraken Launcher](https://github.com/JohnTheKraken/kraken-launcher)**.
-
-<details>
-<summary><strong>Development &amp; Source Scripts</strong></summary>
-
-```bash
-npm ci
-npm run dev
-```
-
-- `npm run dev` — Start the Vite development server (`:5175`)
-- `npm run build` — Type-check and build for production (`dist/`)
-- `npm run typecheck` — Run `tsc --noEmit`
-- `npm test` — Run Vitest unit tests
-
-</details>

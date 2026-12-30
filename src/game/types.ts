@@ -16,7 +16,7 @@ export type AmpId =
   | 'strobe_rig'
   | 'reverb_tank';
 
-export type TrackPresetId = 'club_cataclysm' | 'neon_overdrive' | 'velvet_funk';
+export type CharacterId = 'edm_club' | 'scottish_bard' | 'classical_maestro';
 
 export type InstrumentRole = 'RHYTHM' | 'BASS' | 'MELODY' | 'HARMONY' | 'BRASS' | 'FX';
 
@@ -38,6 +38,53 @@ export interface InstrumentDefinition {
   musicLayers: [string, string, string, string, string];
 }
 
+export interface ThemedInstrumentOverride {
+  name: string;
+  subtitle: string;
+  icon: string;
+  color: string;
+  weaponSummary: string;
+  musicLayers: [string, string, string, string, string];
+}
+
+export interface CharacterTheme {
+  id: CharacterId;
+  name: string;
+  title: string;
+  genreTag: string;
+  description: string;
+  portraitUrl: string;
+  defaultStarter: InstrumentId;
+  bpm: number;
+  keyLabel: string;
+  progressionLabel: string;
+  rootMidi: number;
+  chords: ChordSpec[];
+  bossNames: [string, string];
+  encoreBanner: string;
+  encoreVerb: string;
+  uiTheme: {
+    bg: string;
+    accent: string;
+    secondary: string;
+    gold: string;
+    floorTileA: string;
+    floorTileB: string;
+    gridColor: string;
+    spotlightA: string;
+    spotlightB: string;
+  };
+  sprites: {
+    hero: string;
+    static: string;
+    brute: string;
+    dasher: string;
+    caster: string;
+    boss: string;
+  };
+  instruments: Record<InstrumentId, ThemedInstrumentOverride>;
+}
+
 export interface AmpDefinition {
   id: AmpId;
   name: string;
@@ -48,23 +95,11 @@ export interface AmpDefinition {
   perLevelLabel: string;
 }
 
-export interface TrackPreset {
-  id: TrackPresetId;
-  name: string;
-  subtitle: string;
-  bpm: number;
-  keyLabel: string;
-  rootMidi: number;
-  accentColor: string;
-  secondaryColor: string;
-  chords: ChordSpec[];
-}
-
 export interface ChordSpec {
   name: string;
   root: number; // MIDI note for bass root (e.g., 45 = A2)
-  notes: number[]; // Chord tones in MIDI (around C4-E5)
-  scale: number[]; // 7-note scale offsets in semitones from chord root or key root
+  notes: number[]; // Consonant chord tones in MIDI
+  scale: number[]; // 7-note scale offsets in semitones from chord root
 }
 
 export interface MusicTriggerEvent {
@@ -123,7 +158,7 @@ export interface InstrumentRuntimeState {
 
 export interface BeatJudgementResult {
   grade: BeatGrade;
-  deltaMs: number; // signed: negative = early, positive = late
+  deltaMs: number;
   nearestBeat: number;
   comboDelta: number;
   powerMultiplier: number;
@@ -253,7 +288,7 @@ export interface PlayerState {
   strikeSwingTimer: number;
   strikeSwingAngle: number;
   encoreMeter: number; // 0..100
-  feverTimer: number; // >0 while Encore Drop Fever Mode is active
+  feverTimer: number; // >0 while Encore Overdrive is active
   afterimages: Array<{ x: number; y: number; alpha: number; color: string }>;
   scarfPoints: Array<{ x: number; y: number }>;
 }

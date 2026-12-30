@@ -12,11 +12,14 @@ const IDLE_INPUT: InputState = {
 };
 
 describe('GameEngine rhythm-survivors simulation', () => {
-  it('starts a run with the chosen starter instrument and initial enemies', () => {
+  it('starts a run with any of the 3 themed characters and their starter instrument', () => {
     const engine = new GameEngine();
-    engine.startNewRun('neon_overdrive', 'synth');
+    engine.selectCharacter('scottish_bard');
+    engine.startNewRun('scottish_bard', 'synth');
 
     expect(engine.screen).toBe('playing');
+    expect(engine.characterId).toBe('scottish_bard');
+    expect(engine.getCurrentCharacterName()).toBe('CALLUM');
     expect(engine.instruments.get('synth')?.level).toBe(1);
     expect(engine.enemies.length).toBeGreaterThanOrEqual(8);
     engine.music.stop();
@@ -24,7 +27,7 @@ describe('GameEngine rhythm-survivors simulation', () => {
 
   it('supports adding/upgrading stems, muting, soloing, and triggering Encore Drop', () => {
     const engine = new GameEngine();
-    engine.startNewRun('club_cataclysm', 'drums');
+    engine.startNewRun('classical_maestro', 'keytar');
 
     engine.addOrUpgradeInstrument('bass');
     engine.addOrUpgradeInstrument('bass');
@@ -33,17 +36,15 @@ describe('GameEngine rhythm-survivors simulation', () => {
     engine.toggleStemMute('bass');
     expect(engine.instruments.get('bass')?.muted).toBe(true);
 
-    engine.toggleStemSolo('drums');
-    expect(engine.instruments.get('drums')?.solo).toBe(true);
+    engine.toggleStemSolo('keytar');
+    expect(engine.instruments.get('keytar')?.solo).toBe(true);
 
-    // Charge and trigger Encore Drop
     engine.player.encoreMeter = 100;
     engine.triggerEncoreDrop();
     expect(engine.player.encoreMeter).toBe(0);
     expect(engine.player.feverTimer).toBeGreaterThan(0);
     expect(engine.stats.encoreDropsUsed).toBe(1);
 
-    // Advance simulation frames safely
     for (let i = 0; i < 10; i += 1) {
       engine.update(0.016, IDLE_INPUT, 1280, 720);
     }

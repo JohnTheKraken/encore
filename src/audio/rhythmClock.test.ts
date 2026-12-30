@@ -14,7 +14,6 @@ describe('rhythmClock & harmony', () => {
   });
 
   it('computes accurate beat phase, bar index, and 16th-note step at 120 BPM', () => {
-    // At 120 BPM: 1 beat = 0.5s, 1 bar = 2.0s, 1 16th-step = 0.125s
     const snap = computeRhythmSnapshot(2.25, 120);
     expect(snap.beatIndex).toBe(4);
     expect(snap.beatPhase).toBeCloseTo(0.5, 4);
@@ -23,16 +22,12 @@ describe('rhythmClock & harmony', () => {
   });
 
   it('judges PERFECT, GOOD, and MISS timing windows accurately', () => {
-    // Exact beat at 1.0s (120 BPM -> beat 2)
     expect(evaluateBeatTiming(1.0, 120).grade).toBe('PERFECT');
     expect(evaluateBeatTiming(1.05, 120).grade).toBe('PERFECT');
     expect(evaluateBeatTiming(1.11, 120).grade).toBe('GOOD');
     expect(evaluateBeatTiming(1.24, 120).grade).toBe('MISS');
 
-    // Audio offset calibration shifts target beat cleanly
     expect(evaluateBeatTiming(1.09, 120, 80).grade).toBe('PERFECT');
-
-    // Lenient accessibility mode widens windows
     expect(evaluateBeatTiming(1.17, 120, 0, false).grade).toBe('MISS');
     expect(evaluateBeatTiming(1.17, 120, 0, true).grade).toBe('GOOD');
   });
@@ -49,17 +44,25 @@ describe('rhythmClock & harmony', () => {
     });
   });
 
-  it('generates memorable procedural song titles from the drafted build', () => {
-    const title = generateTrackTitle(
-      'club_cataclysm',
+  it('generates character-themed song titles from the drafted build', () => {
+    const scottishTitle = generateTrackTitle(
+      'scottish_bard',
       [
-        { id: 'bass', level: 5 },
-        { id: 'synth', level: 3 },
+        { id: 'synth', level: 5 },
+        { id: 'bass', level: 3 },
       ],
       42,
     );
-    expect(title).toContain('Slapline');
-    expect(title).toContain('Arpeggio');
-    expect(title).toContain('A Minor');
+    expect(scottishTitle).toContain('Highland Bagpipes');
+    expect(scottishTitle).toContain('Celtic Lute');
+    expect(scottishTitle).toContain('D Dorian');
+
+    const classicalTitle = generateTrackTitle(
+      'classical_maestro',
+      [{ id: 'turntable', level: 4 }],
+      12,
+    );
+    expect(classicalTitle).toContain('Cathedral Pipe Organ');
+    expect(classicalTitle).toContain('C Minor');
   });
 });

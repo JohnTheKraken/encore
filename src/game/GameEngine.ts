@@ -1,13 +1,14 @@
-import { generateTrackTitle, TRACK_PRESETS } from '../audio/harmony';
+import { generateTrackTitle } from '../audio/harmony';
 import { MusicEngine } from '../audio/MusicEngine';
 import { computeGrooveMultiplier, evaluateBeatTiming } from '../audio/rhythmClock';
-import { INSTRUMENTS } from '../data/instruments';
+import { CHARACTERS, getThemedInstrument } from '../data/characters';
 import { generateDraftOptions } from './draft';
 import { loadSettings, saveSettings, updateBestRun } from './settingsStore';
 import type {
   ActiveFeedbackText,
   AmpId,
   BeatGrade,
+  CharacterId,
   DraftOption,
   Enemy,
   EnemyKind,
@@ -19,7 +20,6 @@ import type {
   PlayerState,
   Projectile,
   RunStats,
-  TrackPresetId,
   TurntableZone,
   VisualEffect,
   XpGem,
@@ -39,7 +39,7 @@ export class GameEngine {
   public readonly music: MusicEngine;
   public screen: GameScreen = 'title';
   public settings: GameSettings;
-  public presetId: TrackPresetId = 'club_cataclysm';
+  public characterId: CharacterId = 'edm_club';
   public starterInstrument: InstrumentId = 'drums';
 
   public player: PlayerState;
@@ -64,7 +64,7 @@ export class GameEngine {
   public finalTrackTitle = '';
   public activeBoss: Enemy | null = null;
 
-  // Orbiting Velvet Strings state
+  // Orbiting string blades state
   public stringOrbitAngle = 0;
   public stringSwellBoost = 0;
 
@@ -94,6 +94,13 @@ export class GameEngine {
     this.onStateChange = cb;
   }
 
+  public selectCharacter(characterId: CharacterId): void {
+    this.characterId = characterId;
+    this.starterInstrument = CHARACTERS[characterId].defaultStarter;
+    this.music.setCharacter(characterId);
+    this.notifyUI();
+  }
+
   public updateSettings(patch: Partial<GameSettings>): void {
     this.settings = { ...this.settings, ...patch };
     saveSettings(this.settings);
@@ -101,10 +108,10 @@ export class GameEngine {
     this.notifyUI();
   }
 
-  public startNewRun(presetId = this.presetId, starter = this.starterInstrument): void {
-    this.presetId = presetId;
+  public startNewRun(characterId = this.characterId, starter = this.starterInstrument): void {
+    this.characterId = characterId;
     this.starterInstrument = starter;
-    this.music.setPreset(presetId);
+    this.music.setCharacter(characterId);
 
     this.player = this.createInitialPlayer();
     this.stats = this.createInitialStats();
@@ -233,7 +240,7 @@ export class GameEngine {
 
     const judgement = evaluateBeatTiming(
       this.music.getSongTimeSec(),
-      this.music.getPreset().bpm,
+      this.music.getCharacter().bpm,
       this.settings.audioOffsetMs,
       this.settings.lenientTiming,
     );
@@ -293,7 +300,7 @@ export class GameEngine {
 
     const judgement = evaluateBeatTiming(
       this.music.getSongTimeSec(),
-      this.music.getPreset().bpm,
+      this.music.getCharacter().bpm,
       this.settings.audioOffsetMs,
       this.settings.lenientTiming,
     );
@@ -352,7 +359,7 @@ export class GameEngine {
 
     const judgement = evaluateBeatTiming(
       this.music.getSongTimeSec(),
-      this.music.getPreset().bpm,
+      this.music.getCharacter().bpm,
       this.settings.audioOffsetMs,
       this.settings.lenientTiming,
     );
@@ -517,15 +524,16 @@ export class GameEngine {
   private updateWaveSpawner(dt: number): void {
     const elapsed = this.stats.elapsedSec;
 
+    const charTheme = CHARACTERS[this.characterId];
     // Spawn Mini-Boss at 120s (2:00)
     if (!this.miniBossSpawned && elapsed >= 120) {
       this.miniBossSpawned = true;
-      this.spawnBoss('SUB-WRAITH // BASS GENERAL', 1400, 38, '#a855f7');
+      this.spawnBoss(charTheme.bossNames[0], 1400, 38, charTheme.uiTheme.secondary);
     }
     // Spawn Stage Boss at 240s (4:00)
     if (!this.finalBossSpawned && elapsed >= 240) {
       this.finalBossSpawned = true;
-      this.spawnBoss('DJ NULL // THE SILENCER', 3200, 48, '#ff3d81');
+      this.spawnBoss(charTheme.bossNames[1], 3200, 48, charTheme.uiTheme.accent);
     }
 
     const maxEnemies = Math.min(180, 26 + Math.floor(elapsed * 0.7));
@@ -1366,7 +1374,7 @@ export class GameEngine {
         this.stats.bossesDefeated += 1;
         this.activeBoss = null;
         this.addScreenShake(14);
-        if (this.finalBossSpawned && enemy.name?.includes('DJ NULL')) {
+        if (this.finalBossSpawned && enemy.name === CHARACTERS[this.characterId].bossNames[1]) {
           this.finishRun(true);
         } else {
           // Mini-boss showers bonus XP gems!
@@ -1432,7 +1440,7 @@ export class GameEngine {
     // Keep the player's completed track playing clearly on the end screen (unmuffled Jam Mode!)
     this.music.setMenuMuffle(false);
     this.finalTrackTitle = generateTrackTitle(
-      this.presetId,
+      this.characterId,
       Array.from(this.instruments.values()).map((i) => ({ id: i.id, level: i.level })),
       this.stats.kills,
     );
@@ -1609,12 +1617,12 @@ export class GameEngine {
     };
   }
 
-  public getCurrentPresetName(): string {
-    return TRACK_PRESETS[this.presetId].name;
+  public getCurrentCharacterName(): string {
+    return CHARACTERS[this.characterId].name;
   }
 
   public getInstrumentColor(id: InstrumentId): string {
-    return INSTRUMENTS[id].color;
+    return getThemedInstrument(this.characterId, id).color;
   }
 }
 

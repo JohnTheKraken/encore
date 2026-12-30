@@ -1,9 +1,9 @@
-import { TRACK_PRESET_LIST, TRACK_PRESETS } from '../audio/harmony';
 import { computeGrooveMultiplier } from '../audio/rhythmClock';
-import { AMPS, INSTRUMENTS, STARTER_INSTRUMENTS } from '../data/instruments';
+import { CHARACTER_LIST, CHARACTERS, getThemedInstrument } from '../data/characters';
+import { AMPS, STARTER_INSTRUMENTS } from '../data/instruments';
 import type { GameEngine } from '../game/GameEngine';
 import { loadBestRun } from '../game/settingsStore';
-import type { AmpId, InstrumentId, TrackPresetId } from '../game/types';
+import type { AmpId, CharacterId, InstrumentId } from '../game/types';
 
 export class OverlayManager {
   private lastOverlaySignature = '';
@@ -14,7 +14,14 @@ export class OverlayManager {
     private engine: GameEngine,
   ) {}
 
+  public applyThemeToDocument(): void {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.theme = this.engine.characterId;
+    }
+  }
+
   public renderOverlay(force = false): void {
+    this.applyThemeToDocument();
     const sig = this.computeOverlaySignature();
     if (!force && sig === this.lastOverlaySignature) return;
     this.lastOverlaySignature = sig;
@@ -43,9 +50,9 @@ export class OverlayManager {
 
     const p = this.engine.player;
     const stats = this.engine.stats;
-    const preset = TRACK_PRESETS[this.engine.presetId];
+    const char = CHARACTERS[this.engine.characterId];
     const snap = this.engine.music.getRhythmSnapshot();
-    const chord = preset.chords[snap.barIndex % preset.chords.length];
+    const chord = char.chords[snap.barIndex % char.chords.length];
     const groove = computeGrooveMultiplier(stats.combo, p.feverTimer > 0);
     const xpPct = Math.min(100, (p.xp / Math.max(1, p.xpToNext)) * 100);
     const hpPct = Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100);
@@ -54,7 +61,7 @@ export class OverlayManager {
     const stemsHtml = this.engine
       .getOwnedInstrumentList()
       .map((inst) => {
-        const def = INSTRUMENTS[inst.id];
+        const def = getThemedInstrument(this.engine.characterId, inst.id);
         const eq = inst.muted ? 0.08 : Math.max(0.14, inst.eqLevel);
         const h1 = Math.round(3 + eq * 13);
         const h2 = Math.round(3 + Math.min(1, eq * 1.15) * 13);
@@ -95,7 +102,7 @@ export class OverlayManager {
       <div class="hud-top">
         <div class="hud-card hud-vitals">
           <div class="hp-row">
-            <span>HP ${Math.ceil(p.hp)} / ${p.maxHp}</span>
+            <span>${char.name} · HP ${Math.ceil(p.hp)} / ${p.maxHp}</span>
             <span style="color:var(--gold)">LVL ${p.level}</span>
           </div>
           <div class="hp-track"><div class="hp-fill" style="width:${hpPct.toFixed(1)}%"></div></div>
@@ -109,7 +116,7 @@ export class OverlayManager {
         <div class="hud-card hud-center">
           <div class="hud-clock">${formatClock(stats.elapsedSec)}</div>
           <div class="hud-chord-row">
-            <span>${preset.bpm} BPM</span>
+            <span>${char.bpm} BPM</span>
             <span class="chord-pill">${chord.name}</span>
             <span>${this.engine.instruments.size}/6 STEMS</span>
           </div>
@@ -120,7 +127,7 @@ export class OverlayManager {
           <div class="groove-tier">${groove.label} · ${groove.multiplier.toFixed(2)}× DMG</div>
           <div class="encore-wrap">
             <div class="encore-label ${encoreReady ? 'ready' : ''}">
-              <span>${p.feverTimer > 0 ? `FEVER ${p.feverTimer.toFixed(1)}s` : encoreReady ? 'PRESS [E] — ENCORE DROP!' : 'ENCORE DROP'}</span>
+              <span>${p.feverTimer > 0 ? `${char.encoreVerb} ${p.feverTimer.toFixed(1)}s` : encoreReady ? `PRESS [E] — ${char.encoreVerb}!` : char.encoreVerb}</span>
               <span>${p.feverTimer > 0 ? 'MAX' : `${Math.floor(p.encoreMeter)}%`}</span>
             </div>
             <div class="encore-track">
@@ -133,79 +140,104 @@ export class OverlayManager {
       ${bossHtml}
 
       <div class="stem-hud">
-        <div class="stem-hud-title">LIVE TRACK STEMS</div>
+        <div class="stem-hud-title">LIVE TRACK STEMS · ${char.title.toUpperCase()}</div>
         ${stemsHtml}
       </div>
 
       <div class="hud-hints">
         <div class="hud-hint-pill"><kbd>LMB / J</kbd> Beat Strike · <kbd>SPACE</kbd> Groove Dash</div>
-        <div class="hud-hint-pill"><kbd>E / RMB</kbd> Encore Drop · <kbd>ESC</kbd> Stem Mixer</div>
+        <div class="hud-hint-pill"><kbd>E / RMB</kbd> ${char.encoreVerb} · <kbd>ESC</kbd> Stem Mixer</div>
       </div>
     `;
   }
 
   private renderTitleScreen(): void {
     const best = loadBestRun();
-    const presetsHtml = TRACK_PRESET_LIST.map((p) => {
-      const selected = p.id === this.engine.presetId ? 'selected' : '';
+    const activeChar = CHARACTERS[this.engine.characterId];
+
+    const charsHtml = CHARACTER_LIST.map((c) => {
+      const selected = c.id === this.engine.characterId;
+      const previewIcons = (['drums', 'bass', 'synth', 'keytar'] as InstrumentId[])
+        .map((id) => `${c.instruments[id].icon} ${c.instruments[id].name}`)
+        .join(' · ');
       return `
-        <button class="choice-btn ${selected}" data-preset="${p.id}">
-          <div class="choice-title">
-            <span style="color:${p.accentColor}">●</span>
-            <span>${p.name}</span>
-            <span style="margin-left:auto;color:var(--gold);font-size:12px">${p.bpm} BPM</span>
+        <button
+          class="character-card ${selected ? 'selected' : ''}"
+          data-character="${c.id}"
+          style="--char-accent:${c.uiTheme.accent}; --char-gold:${c.uiTheme.gold}"
+        >
+          <div class="character-portrait-wrap">
+            <img class="character-portrait" src="${c.portraitUrl}" alt="${c.name} — ${c.title}" />
+            <div class="character-portrait-scrim"></div>
+            <span class="character-genre-pill">${c.genreTag}</span>
+            ${selected ? '<span class="character-selected-badge">SELECTED</span>' : ''}
           </div>
-          <div class="choice-meta">${p.subtitle}</div>
+          <div class="character-card-body">
+            <div class="character-name-row">
+              <span class="character-name">${c.name}</span>
+              <span class="character-role">${c.title}</span>
+            </div>
+            <div class="character-desc">${c.description}</div>
+            <div class="character-instruments-preview">${previewIcons}</div>
+          </div>
         </button>
       `;
     }).join('');
 
-    const startersHtml = STARTER_INSTRUMENTS.map((inst) => {
-      const selected = inst.id === this.engine.starterInstrument ? 'selected' : '';
+    const startersHtml = STARTER_INSTRUMENTS.map((baseInst) => {
+      const themed = getThemedInstrument(this.engine.characterId, baseInst.id);
+      const selected = baseInst.id === this.engine.starterInstrument ? 'selected' : '';
       return `
-        <button class="choice-btn ${selected}" data-starter="${inst.id}">
+        <button class="choice-btn ${selected}" data-starter="${baseInst.id}">
           <div class="choice-title">
-            <span>${inst.icon}</span>
-            <span>${inst.name}</span>
+            <span>${themed.icon}</span>
+            <span>${themed.name}</span>
           </div>
-          <div class="choice-meta">${inst.weaponSummary}</div>
+          <div class="choice-meta">${themed.subtitle}</div>
         </button>
       `;
     }).join('');
 
-    const bestLine = best.highScore > 0
-      ? `<div style="margin-top:12px;font-size:12px;color:var(--muted)">
+    const bestLine =
+      best.highScore > 0
+        ? `<div style="margin-top:10px;font-size:12px;color:var(--muted)">
           BEST SCORE <strong style="color:var(--gold)">${best.highScore.toLocaleString()}</strong> ·
-          MAX COMBO <strong style="color:var(--cyan)">${best.maxCombo}x</strong> ·
+          MAX COMBO <strong style="color:var(--secondary)">${best.maxCombo}x</strong> ·
           VICTORIES <strong style="color:var(--green)">${best.victories}</strong>
           ${best.lastTrackTitle ? ` · LAST TRACK: <em>"${best.lastTrackTitle}"</em>` : ''}
         </div>`
-      : '';
+        : '';
 
     this.overlayRoot.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel">
-          <div class="studio-badge">✦ KRAKEN GAMES STUDIO // PROCEDURAL RHYTHM ROGUELITE</div>
-          <h1 class="title-logo">ENCORE</h1>
+          <div class="title-header-row">
+            <div>
+              <div class="studio-badge">✦ KRAKEN GAMES STUDIO // RHYTHM SURVIVORS</div>
+              <h1 class="title-logo">ENCORE</h1>
+            </div>
+            <div style="text-align:right;font-size:12px;color:var(--muted)">
+              <strong style="color:var(--gold)">${activeChar.keyLabel}</strong> · ${activeChar.progressionLabel}
+            </div>
+          </div>
           <p class="title-subtitle">
-            Survive waves of rhythm-synced enemies as <strong>Vesper</strong>, the Disco-Synth Bard.
-            Every instrument you draft layers live into a multi-track soundtrack — making every run a unique song.
-            Time your <strong>Beat Strikes</strong> &amp; <strong>Groove Dashes</strong> on the beat to fuel <strong>FEVER OVERDRIVE</strong>.
+            Choose your musical virtuoso. Each character transforms the <strong>world, UI theme, enemies, and 8-instrument live soundtrack</strong>.
+            Every skill you draft adds a new live musical layer to your run!
           </p>
 
-          <div class="section-heading">1. Choose Stage Track &amp; Tempo</div>
-          <div class="choice-grid">${presetsHtml}</div>
+          <div class="section-heading">1. Select Your Virtuoso &amp; Theme</div>
+          <div class="character-grid">${charsHtml}</div>
 
-          <div class="section-heading">2. Choose Opening Instrument Stem</div>
+          <div class="section-heading">2. Opening Instrument for ${activeChar.name}</div>
           <div class="choice-grid">${startersHtml}</div>
 
-          <button class="primary-cta" id="btn-start-run">▶ DROP THE BEAT &amp; PLAY</button>
+          <button class="primary-cta" id="btn-start-run">▶ TAKE THE STAGE AS ${activeChar.name}</button>
 
           <div class="controls-strip">
             <div class="control-chip"><strong>WASD / Arrows</strong>Move</div>
             <div class="control-chip"><strong>LMB / J</strong>Beat Accent Strike</div>
-            <div class="control-chip"><strong>Space / Shift</strong>Groove Dash (i-frames)</div>
-            <div class="control-chip"><strong>E / RMB</strong>Encore Drop (Ultimate)</div>
+            <div class="control-chip"><strong>Space / Shift</strong>Groove Dash</div>
+            <div class="control-chip"><strong>E / RMB</strong>${activeChar.encoreVerb}</div>
             <div class="control-chip"><strong>ESC</strong>Pause &amp; Live Stem Mixer</div>
           </div>
           ${bestLine}
@@ -213,9 +245,9 @@ export class OverlayManager {
       </div>
     `;
 
-    this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+    this.overlayRoot.querySelectorAll<HTMLButtonElement>('[data-character]').forEach((btn) => {
       btn.onclick = () => {
-        this.engine.presetId = btn.dataset.preset as TrackPresetId;
+        this.engine.selectCharacter(btn.dataset.character as CharacterId);
         this.renderOverlay(true);
       };
     });
@@ -235,7 +267,7 @@ export class OverlayManager {
     const cardsHtml = this.engine.draftOptions
       .map((opt, idx) => {
         if (opt.kind === 'instrument') {
-          const def = INSTRUMENTS[opt.id as InstrumentId];
+          const def = getThemedInstrument(this.engine.characterId, opt.id as InstrumentId);
           const badgeClass = opt.isMasterwork ? 'masterwork' : opt.isNew ? 'new' : '';
           const badgeText = opt.isMasterwork
             ? '★ LV.5 MASTERWORK'
@@ -269,9 +301,9 @@ export class OverlayManager {
             </div>
             <div class="draft-icon">${amp.icon}</div>
             <h3 class="draft-name">${amp.name}</h3>
-            <div class="draft-sub">Passive Rig Upgrade</div>
+            <div class="draft-sub">Passive Stage Upgrade</div>
             <div class="draft-music-box">
-              <span>⚡ RIG BONUS</span>
+              <span>⚡ BONUS</span>
               ${amp.perLevelLabel}
             </div>
             <div class="draft-combat">${amp.summary}</div>
@@ -283,10 +315,10 @@ export class OverlayManager {
     this.overlayRoot.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel">
-          <div class="studio-badge">♫ LEVEL ${this.engine.player.level} // MIX TAPE DRAFT</div>
-          <h2 style="margin:0;font-size:28px;font-weight:900">LAYER YOUR NEXT TRACK STEM</h2>
+          <div class="studio-badge">♫ LEVEL ${this.engine.player.level} // LIVE ARRANGEMENT DRAFT</div>
+          <h2 style="margin:0;font-family:var(--font-display);font-size:28px;font-weight:900">LAYER YOUR NEXT INSTRUMENT</h2>
           <p style="margin:6px 0 0;color:var(--muted);font-size:14px">
-            Pick an instrument to expand your live song, or upgrade your stage rig. Press <strong>1 / 2 / 3</strong> or click a card.
+            Pick an instrument to add to your live arrangement, or upgrade your stage power. Press <strong>1 / 2 / 3</strong> or click a card.
           </p>
           <div class="draft-grid">${cardsHtml}</div>
         </div>
@@ -306,7 +338,7 @@ export class OverlayManager {
     const mixerHtml = this.engine
       .getOwnedInstrumentList()
       .map((inst) => {
-        const def = INSTRUMENTS[inst.id];
+        const def = getThemedInstrument(this.engine.characterId, inst.id);
         return `
           <div class="mixer-row" style="--stem-color:${def.color}">
             <div>
@@ -325,8 +357,8 @@ export class OverlayManager {
     this.overlayRoot.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel">
-          <div class="studio-badge">⏸ PAUSED // DJ BOOTH &amp; SETTINGS</div>
-          <h2 style="margin:0;font-size:28px;font-weight:900">LIVE STEM MIXER &amp; CALIBRATION</h2>
+          <div class="studio-badge">⏸ PAUSED // LIVE STEM MIXER &amp; SETTINGS</div>
+          <h2 style="margin:0;font-family:var(--font-display);font-size:28px;font-weight:900">ARRANGEMENT MIXER &amp; CALIBRATION</h2>
 
           <div class="two-col">
             <div>
@@ -353,7 +385,7 @@ export class OverlayManager {
                 <input type="checkbox" id="set-lenient" ${s.lenientTiming ? 'checked' : ''} />
               </div>
               <div class="setting-row">
-                <span>Diegetic Beat Ring Around Bard</span>
+                <span>Diegetic Beat Ring Around Hero</span>
                 <input type="checkbox" id="set-ring" ${s.showBeatRing ? 'checked' : ''} />
               </div>
               <div class="setting-row">
@@ -370,7 +402,7 @@ export class OverlayManager {
           <div class="btn-row">
             <button class="primary-cta" style="margin-top:0;flex:1" id="btn-resume">▶ RESUME SET (ESC)</button>
             <button class="secondary-btn" id="btn-restart">↻ Restart Run</button>
-            <button class="secondary-btn" id="btn-quit">⌂ Title Screen</button>
+            <button class="secondary-btn" id="btn-quit">⌂ Character Select</button>
           </div>
         </div>
       </div>
@@ -406,11 +438,11 @@ export class OverlayManager {
 
   private renderSummaryScreen(victory: boolean): void {
     const st = this.engine.stats;
-    const preset = TRACK_PRESETS[this.engine.presetId];
+    const char = CHARACTERS[this.engine.characterId];
     const stemsHtml = this.engine
       .getOwnedInstrumentList()
       .map((inst) => {
-        const def = INSTRUMENTS[inst.id];
+        const def = getThemedInstrument(this.engine.characterId, inst.id);
         const dmg = st.damageByInstrument[inst.id] ?? 0;
         return `
           <div class="mixer-row" style="--stem-color:${def.color}">
@@ -431,17 +463,17 @@ export class OverlayManager {
     this.overlayRoot.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel">
-          <div class="studio-badge">${victory ? '★ HEADLINER DEFEATED // ENCORE COMPLETE' : '✦ SET ENDED // TRACK RECORDED'}</div>
-          <h2 style="margin:0;font-size:34px;font-weight:950;color:${victory ? 'var(--gold)' : 'var(--accent)'}">
-            ${victory ? 'STANDING OVATION!' : 'THE BEAT FADES OUT'}
+          <div class="studio-badge">${victory ? `★ ${char.name} TRIUMPHS // ENCORE COMPLETE` : '✦ SET ENDED // TRACK RECORDED'}</div>
+          <h2 style="margin:0;font-family:var(--font-display);font-size:34px;font-weight:950;color:${victory ? 'var(--gold)' : 'var(--accent)'}">
+            ${victory ? 'STANDING OVATION!' : 'THE CURTAIN FALLS'}
           </h2>
 
           <div class="track-banner">
             <div style="font-size:11px;font-weight:800;letter-spacing:0.14em;color:var(--gold)">
-              ♫ NOW PLAYING YOUR RUN'S CUSTOM TRACK (${preset.bpm} BPM · ${preset.keyLabel})
+              ♫ NOW PLAYING ${char.name}'S CUSTOM ARRANGEMENT (${char.bpm} BPM · ${char.keyLabel})
             </div>
-            <div style="font-size:20px;font-weight:900;margin-top:4px">"${this.engine.finalTrackTitle}"</div>
-            <div style="font-size:12px;color:#cbd5e1;margin-top:3px">
+            <div style="font-family:var(--font-display);font-size:20px;font-weight:900;margin-top:4px">"${this.engine.finalTrackTitle}"</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:3px">
               Use the <strong>M</strong> / <strong>S</strong> buttons below to solo or remix the instruments you built this run!
             </div>
           </div>
@@ -450,18 +482,18 @@ export class OverlayManager {
             <div class="stat-box"><div class="stat-box-label">Score</div><div class="stat-box-val" style="color:var(--gold)">${st.score.toLocaleString()}</div></div>
             <div class="stat-box"><div class="stat-box-label">Time</div><div class="stat-box-val">${formatClock(st.elapsedSec)}</div></div>
             <div class="stat-box"><div class="stat-box-label">Kills</div><div class="stat-box-val">${st.kills}</div></div>
-            <div class="stat-box"><div class="stat-box-label">Max Combo</div><div class="stat-box-val" style="color:var(--cyan)">${st.maxCombo}x</div></div>
+            <div class="stat-box"><div class="stat-box-label">Max Combo</div><div class="stat-box-val" style="color:var(--secondary)">${st.maxCombo}x</div></div>
             <div class="stat-box"><div class="stat-box-label">On-Beat Acc</div><div class="stat-box-val" style="color:var(--green)">${this.engine.getAccuracyPercent()}%</div></div>
-            <div class="stat-box"><div class="stat-box-label">Encore Drops</div><div class="stat-box-val">${st.encoreDropsUsed}</div></div>
+            <div class="stat-box"><div class="stat-box-label">${char.encoreVerb}s</div><div class="stat-box-val">${st.encoreDropsUsed}</div></div>
           </div>
 
           <div class="section-heading">Your Track's Instrument Stems</div>
           ${stemsHtml}
 
           <div class="btn-row">
-            <button class="primary-cta" style="margin-top:0;flex:1" id="btn-play-again">▶ SPIN ANOTHER RUN</button>
+            <button class="primary-cta" style="margin-top:0;flex:1" id="btn-play-again">▶ PLAY AGAIN AS ${char.name}</button>
             <button class="secondary-btn" id="btn-toggle-jam">${this.engine.music.isMuted() ? '🔊 Unmute Track' : '🔇 Mute Track'}</button>
-            <button class="secondary-btn" id="btn-back-title">⌂ Stage Select</button>
+            <button class="secondary-btn" id="btn-back-title">⌂ Character Select</button>
           </div>
         </div>
       </div>
@@ -492,7 +524,7 @@ export class OverlayManager {
       .join(',');
     return [
       this.engine.screen,
-      this.engine.presetId,
+      this.engine.characterId,
       this.engine.starterInstrument,
       this.engine.player.level,
       instSig,
